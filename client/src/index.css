@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+/* Page background */
+body {
+  background-color: #EAEDED;
+  overflow-x: hidden;
+}
+
+/* Hide Swiper's default blue arrows */
+.swiper-button-prev,
+.swiper-button-next {
+  display: none !important;
+}
+
+/* Swiper pagination dots */
+.swiper-pagination-bullet {
+  background: white !important;
+  opacity: 0.8;
+}
+
+.swiper-pagination-bullet-active {
+  background: #ff9900 !important;
+  opacity: 1;
+}

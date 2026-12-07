@@ -1,0 +1,576 @@
+
+
+
+
+
+import { Link } from "react-router-dom";
+
+function PremiumHero() {
+  return (
+    <section
+      className="
+      relative
+      h-screen
+      overflow-hidden
+      bg-gradient-to-br
+      from-[#8f0f3d]
+      via-[#c91857]
+      to-[#ff4f73]
+      "
+    >
+     
+
+      {/* NAVBAR */}
+      <div className="relative z-20 max-w-7xl mx-auto px-10 pt-8 flex justify-between items-center">
+
+        <h1 className="text-white text-[90px] font-black">
+          BuyWise
+        </h1>
+
+        <div className="flex gap-16 text-white font-medium">
+
+          <a href="#">Home</a>
+
+          <a href="#products">
+            Products
+          </a>
+
+          <a href="#contact">
+            Contact
+          </a>
+
+        </div>
+
+        <button
+          className="
+          bg-white
+          text-black
+          rounded-full
+          px-6
+          py-3
+          font-semibold
+          shadow-xl
+          "
+        >
+          Order →
+        </button>
+
+      </div>
+
+      {/* CONTENT */}
+      <div
+        className="
+        relative
+        z-20
+        max-w-7xl
+        mx-auto
+        h-full
+        px-10
+
+        grid
+grid-cols-[1fr_1.6fr]
+items-center
+        "
+      >
+
+        {/* LEFT */}
+        <div className="flex flex-col justify-center">
+
+          <h2 className="text-white font-black text-7xl leading-none">
+
+            SHOP AT
+
+            <br />
+
+            BUYWISE
+
+          </h2>
+
+          <p className="text-white/80 mt-8 max-w-xs leading-8">
+
+            Find your favourite products at unbeatable prices.
+
+            Explore technology, fashion, electronics and much more.
+
+          </p>
+
+          <div className="flex gap-6 mt-16 text-white text-7xl">
+
+            Instagram
+
+            Facebook
+
+            GitHub
+
+          </div>
+
+        </div>
+
+        {/* CENTER */}
+        <div className="relative flex justify-center items-center">
+
+          <h1
+            className="
+            absolute
+            text-white/10
+            font-black
+            text-[170px]
+            tracking-widest
+            select-none
+            "
+          >
+            DISCOVER
+          </h1>
+
+          {/* Product PNG comes here later */}
+
+        </div>
+
+        {/* RIGHT */}
+        <div className="flex flex-col justify-center items-end">
+
+          <Link
+            to="/products"
+            className="
+            bg-white
+            rounded-full
+            px-7
+            py-4
+            font-semibold
+            shadow-xl
+            hover:scale-105
+            duration-300
+            "
+          >
+            See All Products →
+          </Link>
+
+        </div>
+
+      </div>
+    </section>
+  );
+}
+
+export default PremiumHero;
+
+
+
+
+
+
+
+
+//yo app js ko 
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+
+import MainLayout from "./components/layout/MainLayout";
+
+import Landing from "./pages/Landing";
+import Home from "./pages/Home";
+import Products from "./pages/Products";
+import ProductDetails from "./pages/ProductDetails";
+
+function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+
+        {/* Premium Landing Page */}
+        <Route path="/" element={<Landing />} />
+
+        {/* Main Website */}
+        <Route
+          path="/*"
+          element={
+            <MainLayout>
+              <Routes>
+                <Route path="/home" element={<Home />} />
+
+                <Route
+                  path="/products/:category"
+                  element={<Products />}
+                />
+
+                <Route
+                  path="/product/:id"
+                  element={<ProductDetails />}
+                />
+              </Routes>
+            </MainLayout>
+          }
+        />
+
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+export default App;
+
+
+
+
+image gallery hola
+import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import ModelViewer from "../3d/ModelViewer";
+
+
+function ImageGallery({
+  images,
+  productId,
+  model3d,
+  imageFolder,
+}) {
+  const [current, setCurrent] = useState(0);
+  const [show3D, setShow3D] = useState(false);
+  
+
+  if (!images || images.length === 0) {
+    return null;
+  }
+
+  const next = () => {
+    setCurrent((prev) => (prev + 1) % images.length);
+  };
+
+  const prev = () => {
+    setCurrent((prev) =>
+      prev === 0 ? images.length - 1 : prev - 1
+    );
+  };
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      next();
+    }, 4000);
+
+    return () => clearInterval(timer);
+  }, [current]);
+
+  return (
+    <>
+      <div className="bg-white rounded-xl shadow-lg p-4">
+
+        {/* Main Image */}
+        <div className="relative bg-white border rounded-xl h-[450px] flex items-center justify-center overflow-hidden">
+
+          <img
+            src={`/src/assets/products/technology/${imageFolder}/${images[current].image_url}`}
+            alt=""
+            className="w-full h-full object-contain scale-[1.65] transition-transform duration-300"
+          />
+
+          <button
+            onClick={prev}
+            className="absolute left-3 top-1/2 -translate-y-1/2 bg-yellow-400 hover:bg-yellow-500 rounded-full p-3 shadow-lg transition"
+          >
+            <ChevronLeft size={24} />
+          </button>
+
+          <button
+            onClick={next}
+            className="absolute right-3 top-1/2 -translate-y-1/2 bg-yellow-400 hover:bg-yellow-500 rounded-full p-3 shadow-lg transition"
+          >
+            <ChevronRight size={24} />
+          </button>
+
+        </div>
+
+        {/* Dots */}
+        <div className="flex justify-center gap-2 mt-4">
+          {images.map((_, index) => (
+            <button
+              key={index}
+              onClick={() => setCurrent(index)}
+              className={`w-3 h-3 rounded-full transition ${
+                current === index
+                  ? "bg-yellow-400"
+                  : "bg-gray-300"
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* Thumbnails */}
+        <div className="flex justify-center gap-2 mt-4 flex-wrap">
+          {images.map((image, index) => (
+            <img
+              key={index}
+              src={`/src/assets/products/technology/${imageFolder}/${image.image_url}`}
+              alt=""
+              onClick={() => setCurrent(index)}
+              className={`w-12 h-12 object-cover rounded-md border-2 cursor-pointer p-1 bg-white hover:scale-110 transition ${
+                current === index
+                  ? "border-yellow-400"
+                  : "border-gray-200"
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* View in 3D */}
+        <button
+          onClick={() => setShow3D(true)}
+          className="mt-5 w-full bg-yellow-400 hover:bg-yellow-500 py-3 rounded-lg font-semibold transition"
+        >
+          View in 3D
+        </button>
+
+      </div>
+
+      {/* 3D Popup */}
+      {show3D && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
+
+          <div className="bg-white rounded-2xl w-[700px] h-[520px] shadow-2xl relative">
+
+            <button
+              onClick={() => {
+                setShow3D(false);
+                
+              }}
+              className="absolute top-2 right-4 text-3xl font-bold hover:text-red-500 z-20"
+            >
+              ×
+            </button>
+
+            <div className="relative w-full h-full rounded-2xl overflow-hidden">
+
+          
+            <ModelViewer
+  productId={productId}
+  model3d={model3d}
+/>
+
+              
+              
+
+            </div>
+
+          </div>
+
+        </div>
+      )}
+    </>
+  );
+}
+
+export default ImageGallery;
+
+
+
+
+
+
+
+
+import { Link } from "react-router-dom";
+import {
+  FaInstagram,
+  FaFacebookF,
+  FaGithub,
+  FaKorvue,
+} from "react-icons/fa";
+
+function PremiumHero() {
+  return (
+    <section
+      className="
+      relative
+      h-screen
+      overflow-hidden
+      bg-gradient-to-br
+      from-[#8f0f3d]
+      via-[#c91857]
+      to-[#ff4f73]
+      "
+    >
+      {/* NAVBAR */}
+      <div className="relative z-20 max-w-7xl mx-auto px-10 pt-8 flex justify-between items-center">
+
+        {/* Logo */}
+        <h1 className="text-white text-3xl font-black">
+          BuyWise
+        </h1>
+
+        {/* Menu */}
+        <div className="flex gap-14 text-white font-medium">
+
+          <a href="#">Home</a>
+
+          <a href="#products">
+            Products
+          </a>
+
+          <a href="#contact">
+            Contact
+          </a>
+
+        </div>
+
+        {/* Order Button */}
+        <button
+          className="
+          bg-white
+          text-black
+          rounded-full
+          px-6
+          py-3
+          font-semibold
+          shadow-lg
+          hover:scale-105
+          duration-300
+          "
+        >
+          Order →
+        </button>
+
+      </div>
+
+      {/* CONTENT */}
+      <div
+        className="
+        relative
+        z-20
+        max-w-7xl
+        mx-auto
+        h-[calc(100vh-120px)]
+        px-10
+
+        grid
+        grid-cols-[1fr_1.5fr]
+        items-center
+        "
+      >
+
+        {/* LEFT */}
+        <div>
+
+          <h3
+            className="
+            text-white
+            text-[38px]
+            font-black
+            leading-none
+            "
+          >
+            SHOP AT
+          </h3>
+
+          <h2
+            className="
+            text-white
+            text-[100px]
+            font-black
+            leading-[0.9]
+            "
+          >
+            BUYWISE
+          </h2>
+
+          <p
+            className="
+            mt-8
+            text-white/80
+            text-lg
+            leading-8
+            max-w-sm
+            "
+          >
+            Find your favourite products
+            at unbeatable prices.
+
+            <br />
+            <br />
+
+            Explore technology,
+            fashion, electronics
+            and much more.
+          </p>
+
+        </div>
+
+        {/* RIGHT */}
+        <div className="relative flex items-center justify-end h-full">
+
+          {/* Huge Word */}
+          <h1
+            className="
+            absolute
+            right-0
+            text-[230px]
+            font-black
+            text-white/10
+            tracking-[-10px]
+            leading-none
+            select-none
+            "
+          >
+            DISCOVER
+          </h1>
+
+          {/* Product Placeholder */}
+          <div className="relative z-20">
+
+            <span
+              className="
+              text-white/40
+              uppercase
+              tracking-[8px]
+              "
+            >
+              Floating Product PNG
+            </span>
+
+          </div>
+
+        </div>
+
+      </div>
+
+      {/* Bottom */}
+      <div
+        className="
+        absolute
+        bottom-10
+        left-10
+        right-10
+
+        flex
+        justify-between
+        items-center
+        "
+      >
+
+        <div className="flex gap-6 text-white text-2xl">
+
+          <FaInstagram className="cursor-pointer hover:scale-110 duration-300" />
+
+          <FaFacebookF className="cursor-pointer hover:scale-110 duration-300" />
+
+          <FaGithub className="cursor-pointer hover:scale-110 duration-300" />
+
+        </div>
+
+        <Link
+          to="/"
+          className="
+          text-white
+          font-semibold
+          text-lg
+          hover:translate-x-2
+          duration-300
+          "
+        >
+          See All Products →
+        </Link>
+
+      </div>
+
+    </section>
+  );
+}
+
+export default PremiumHero;

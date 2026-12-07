@@ -1,0 +1,351 @@
+
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
+import {
+  Search,
+  ShoppingCart,
+  Heart,
+  MapPin,
+  X,
+} from "lucide-react";
+
+import { useAuth } from "../../context/AuthContext";
+import { useCart } from "../../context/CartContext";
+import { useWishlist } from "../../context/WishlistContext";
+
+// Match the category-folder mapping in ImageGallery.jsx.
+function getCategoryFolder(categoryId) {
+  const folders = {
+    1: "technology",
+    2: "gaming",
+    3: "fashion",
+    4: "appliances",
+  };
+
+  return folders[Number(categoryId)] || "appliances";
+}
+
+// Build the image URL using the same path as ImageGallery.jsx.
+function getWishlistImageSrc(item) {
+  const rawImage = String(item?.image || "").trim();
+
+  if (!rawImage) return null;
+
+  // Preserve full image URLs.
+  if (/^(https?:\/\/|data:image\/|blob:)/i.test(rawImage)) {
+    return rawImage;
+  }
+
+  const normalized = rawImage.replace(/\\/g, "/").split(/[?#]/)[0];
+
+  // If the API already returns a complete image path, use it.
+  if (
+    normalized.startsWith("/src/assets/products/") ||
+    normalized.startsWith("/images/") ||
+    normalized.startsWith("/uploads/") ||
+    normalized.startsWith("/assets/")
+  ) {
+    return normalized;
+  }
+
+  const imageFolder = String(item.image_folder || "").trim();
+
+  if (!imageFolder) {
+    console.warn("Wishlist image folder is missing:", item);
+    return null;
+  }
+
+  const categoryFolder = getCategoryFolder(item.category_id);
+
+  // product_images.image_url is expected to contain the filename.
+  const filename = normalized.split("/").pop();
+
+  if (!filename) return null;
+
+  return `/src/assets/products/${categoryFolder}/${imageFolder}/${filename}`;
+}
+
+// Separate component so failed images show a useful fallback.
+function WishlistThumbnail({ item }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  const imageSrc = getWishlistImageSrc(item);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [imageSrc]);
+
+  if (!imageSrc || imageFailed) {
+    return (
+      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-center text-[10px] text-slate-400">
+        No image
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-slate-100">
+      <img
+        src={imageSrc}
+        alt={item.name || "Wishlist product"}
+        loading="lazy"
+        className="h-full w-full object-contain p-1"
+        onError={() => {
+          console.error("Wishlist image failed to load:", imageSrc);
+          setImageFailed(true);
+        }}
+      />
+    </div>
+  );
+}
+
+function Navbar() {
+  const [searchText, setSearchText] = useState("");
+  const [wishOpen, setWishOpen] = useState(false);
+
+  const wishRef = useRef(null);
+  const navigate = useNavigate();
+
+  const { user, logout, requireAuth } = useAuth();
+  const { pendingCount } = useCart();
+  const { items: wishItems, remove: removeWish } = useWishlist();
+
+  // Close wishlist when clicking outside or pressing Escape.
+  useEffect(() => {
+    if (!wishOpen) return;
+
+    const onClick = (event) => {
+      if (
+        wishRef.current &&
+        !wishRef.current.contains(event.target)
+      ) {
+        setWishOpen(false);
+      }
+    };
+
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        setWishOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [wishOpen]);
+
+  const handleSearch = (event) => {
+    event.preventDefault();
+
+    const query = searchText.trim();
+
+    if (!query) return;
+
+    navigate(`/search?q=${encodeURIComponent(query)}`);
+  };
+
+  return (
+    <nav className="bg-[#131921] text-white shadow-lg">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        {/* Logo and delivery location */}
+        <div className="flex shrink-0 items-center gap-5">
+          <button
+            type="button"
+            className="cursor-pointer text-left"
+            onClick={() => navigate("/home")}
+            aria-label="BuyWise home"
+          >
+            <h1 className="text-3xl font-extrabold">
+              <span className="text-blue-500">Buy</span>
+              <span className="text-orange-400">Wise</span>
+            </h1>
+
+            <p className="text-xs text-gray-300">
+              AI Shopping Marketplace
+            </p>
+          </button>
+
+          <div className="hidden items-center gap-2 lg:flex">
+            <MapPin size={18} />
+
+            <div>
+              <p className="text-xs text-gray-400">Deliver to</p>
+              <p className="font-semibold">Kathmandu</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Search */}
+        <form
+          onSubmit={handleSearch}
+          className="flex min-w-0 max-w-[550px] flex-1 overflow-hidden rounded-md bg-white"
+        >
+          <input
+            type="search"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="Search Products..."
+            className="min-w-0 flex-1 px-3 py-3 text-black outline-none sm:px-4"
+            aria-label="Search products"
+          />
+
+          <button
+            type="submit"
+            aria-label="Search"
+            className="shrink-0 bg-orange-400 px-4 text-black transition hover:bg-orange-500 sm:px-5"
+          >
+            <Search size={22} />
+          </button>
+        </form>
+
+        {/* Account controls */}
+        <div className="flex shrink-0 items-center gap-4 sm:gap-6">
+          {/* Wishlist */}
+          <div className="relative" ref={wishRef}>
+            <button
+              type="button"
+              aria-label="Wishlist"
+              aria-expanded={wishOpen}
+              onClick={() =>
+                requireAuth(
+                  () => setWishOpen((open) => !open),
+                  "Log in or sign up to see your wishlist."
+                )
+              }
+              className="relative block hover:text-red-400"
+            >
+              <Heart
+                size={24}
+                fill={wishItems.length > 0 ? "currentColor" : "none"}
+                className={wishItems.length > 0 ? "text-red-400" : ""}
+              />
+
+              {wishItems.length > 0 && (
+                <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white">
+                  {wishItems.length}
+                </span>
+              )}
+            </button>
+
+            {wishOpen && (
+              <div className="absolute right-0 top-full z-[9000] mt-3 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10">
+                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                  <p className="font-semibold">My wishlist</p>
+
+                  <p className="text-xs text-slate-500">
+                    {wishItems.length}{" "}
+                    {wishItems.length === 1 ? "item" : "items"}
+                  </p>
+                </div>
+
+                {wishItems.length === 0 ? (
+                  <p className="px-4 py-8 text-center text-sm text-slate-500">
+                    No liked products yet. Tap the heart on a product to save it.
+                  </p>
+                ) : (
+                  <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+                    {wishItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-center gap-3 px-4 py-3 hover:bg-slate-50"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWishOpen(false);
+                            navigate(`/product/${item.id}`);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          {/* Image uses the same folder structure as ImageGallery */}
+                          <WishlistThumbnail item={item} />
+
+                          <div className="min-w-0">
+                            <p className="line-clamp-2 text-sm font-medium leading-snug">
+                              {item.name}
+                            </p>
+
+                            <p className="text-sm font-bold text-slate-900">
+                              Rs.{" "}
+                              {Number(item.price).toLocaleString("en-US", {
+                                maximumFractionDigits: 2,
+                              })}
+                            </p>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => removeWish(item.id)}
+                          aria-label={`Remove ${item.name} from wishlist`}
+                          className="shrink-0 rounded-full p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <X size={16} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Account */}
+          {user ? (
+            <div className="flex items-center gap-3">
+              <span className="hidden text-sm sm:inline">
+                Hi, {user.name.split(" ")[0]}
+              </span>
+
+              <button
+                type="button"
+                onClick={logout}
+                className="rounded-full bg-yellow-400 px-4 py-2 font-semibold text-black transition hover:bg-yellow-300"
+              >
+                Logout
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                requireAuth(null, "Log in or sign up to continue.")
+              }
+              className="rounded-full bg-yellow-400 px-4 py-2 font-semibold text-black transition hover:bg-yellow-300 sm:px-5"
+            >
+              Sign In
+            </button>
+          )}
+
+          {/* Cart */}
+          <button
+            type="button"
+            aria-label="Shopping cart"
+            className="relative"
+            onClick={() =>
+              requireAuth(
+                () => navigate("/cart"),
+                "Log in or sign up to view your cart."
+              )
+            }
+          >
+            <ShoppingCart size={27} />
+
+            {pendingCount > 0 && (
+              <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white">
+                {pendingCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+    </nav>
+  );
+}
+
+export default Navbar;
