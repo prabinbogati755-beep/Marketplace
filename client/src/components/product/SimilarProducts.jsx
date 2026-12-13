@@ -109,7 +109,7 @@ function SimilarProducts({ product }) {
     let active = true;
 
     axios
-      .get("http://localhost:5000/api/products")
+      .get("/api/products")
       .then((response) => {
         if (active && Array.isArray(response.data)) {
           setProducts(response.data);

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { useAuth } from "./AuthContext";
 import { useToast } from "./ToastContext";
 
-const API = "http://localhost:5000/api/wishlist";
+const API = "/api/wishlist";
 
 const WishlistContext = createContext(null);
 

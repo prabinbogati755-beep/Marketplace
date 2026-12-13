@@ -13,7 +13,7 @@ function Products() {
     const fetchProducts = async () => {
       try {
         const res = await axios.get(
-          `http://localhost:5000/api/products/category/${category}`
+          `/api/products/category/${category}`
         );
 
         setProducts(res.data);

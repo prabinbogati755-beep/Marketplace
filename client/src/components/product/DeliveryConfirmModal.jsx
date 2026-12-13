@@ -4,7 +4,7 @@ import { MapPin, X } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 
-const API = "http://localhost:5000/api/addresses";
+const API = "/api/addresses";
 
 // value = what is saved in the database, key = dictionary key shown on screen
 const LABELS = [

@@ -93,11 +93,11 @@ function resolveWishlistImage(item, catalogProduct) {
     if (match) return match[1];
 
     if (raw.startsWith("/")) {
-      return `http://localhost:5000${raw}`;
+      return `${raw}`;
     }
 
     if (/^(uploads|images)\//i.test(raw)) {
-      return `http://localhost:5000/${raw}`;
+      return `/${raw}`;
     }
   }
 
@@ -123,7 +123,7 @@ function Navbar() {
   useEffect(() => {
     let active = true;
 
-    fetch("http://localhost:5000/api/products")
+    fetch("/api/products")
       .then((response) => {
         if (!response.ok) {
           throw new Error("Could not load product images.");

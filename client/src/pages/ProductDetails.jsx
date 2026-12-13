@@ -21,7 +21,7 @@ function ProductDetails() {
     setError("");
 
     axios
-      .get(`http://localhost:5000/api/products/${id}`)
+      .get(`/api/products/${id}`)
       .then((res) => {
         if (active) setProduct(res.data);
       })

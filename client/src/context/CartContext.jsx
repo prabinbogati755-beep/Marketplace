@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useAuth } from "./AuthContext";
 
-const API = "http://localhost:5000/api/orders";
+const API = "/api/orders";
 
 const CartContext = createContext(null);
 
