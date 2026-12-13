@@ -1,6 +1,18 @@
+
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import ModelViewer from "../3D/ModelViewer";
+
+// Register product images with Vite so they are included
+// in the production build.
+const productImageFiles = import.meta.glob(
+  "../../assets/products/**/*.{png,jpg,jpeg,webp,avif}",
+  {
+    eager: true,
+    query: "?url",
+    import: "default",
+  }
+);
 
 function ImageGallery({
   images,
@@ -12,10 +24,6 @@ function ImageGallery({
   const [current, setCurrent] = useState(0);
   const [show3D, setShow3D] = useState(false);
 
-  if (!images || images.length === 0) {
-    return null;
-  }
-
   const categoryFolder =
     categoryId === 1
       ? "technology"
@@ -24,6 +32,14 @@ function ImageGallery({
       : categoryId === 3
       ? "fashion"
       : "appliances";
+
+  // Find the correct image included in the production build.
+  const getImageUrl = (image) => {
+    const imagePath =
+      `../../assets/products/${categoryFolder}/${imageFolder}/${image.image_url}`;
+
+    return productImageFiles[imagePath] || "";
+  };
 
   const next = () => {
     setCurrent((prev) => (prev + 1) % images.length);
@@ -36,12 +52,22 @@ function ImageGallery({
   };
 
   useEffect(() => {
+    if (!images || images.length === 0) return;
+
     const timer = setInterval(() => {
-      next();
+      setCurrent((prev) => (prev + 1) % images.length);
     }, 4000);
 
     return () => clearInterval(timer);
-  }, [current]);
+  }, [images?.length]);
+
+  useEffect(() => {
+    setCurrent(0);
+  }, [productId]);
+
+  if (!images || images.length === 0) {
+    return null;
+  }
 
   return (
     <>
@@ -51,8 +77,8 @@ function ImageGallery({
         <div className="relative bg-white border rounded-xl h-[450px] flex items-center justify-center overflow-hidden">
 
           <img
-            src={`/src/assets/products/${categoryFolder}/${imageFolder}/${images[current].image_url}`}
-            alt=""
+            src={getImageUrl(images[current])}
+            alt="Product"
             className="w-full h-full object-contain scale-[1.65] transition-transform duration-300"
           />
 
@@ -69,7 +95,6 @@ function ImageGallery({
           >
             <ChevronRight size={24} />
           </button>
-
         </div>
 
         {/* Dots */}
@@ -92,8 +117,8 @@ function ImageGallery({
           {images.map((image, index) => (
             <img
               key={index}
-              src={`/src/assets/products/${categoryFolder}/${imageFolder}/${image.image_url}`}
-              alt=""
+              src={getImageUrl(image)}
+              alt="Product thumbnail"
               onClick={() => setCurrent(index)}
               className={`w-12 h-12 object-cover rounded-md border-2 cursor-pointer p-1 bg-white hover:scale-110 transition ${
                 current === index
@@ -111,7 +136,6 @@ function ImageGallery({
         >
           View in 3D
         </button>
-
       </div>
 
       {/* 3D Popup */}
@@ -128,16 +152,13 @@ function ImageGallery({
             </button>
 
             <div className="relative w-full h-full rounded-2xl overflow-hidden">
-
               <ModelViewer
                 productId={productId}
                 model3d={model3d}
               />
-
             </div>
 
           </div>
-
         </div>
       )}
     </>
