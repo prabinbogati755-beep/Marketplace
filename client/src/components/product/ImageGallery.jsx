@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import ModelViewer from "../3d/ModelViewer";
+import ModelViewer from "../3D/ModelViewer";
 
 function ImageGallery({
   images,
