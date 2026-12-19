@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   FaLaptop,
@@ -18,7 +18,7 @@ import blender from "../../assets/prem/blender.png";
 
 function PremiumHero() {
     const [productImage, setProductImage] = useState(laptop);
-    const images = [laptop, gaming, sneaker, blender];
+    const images = useMemo(() => [laptop, gaming, sneaker, blender], []);
     useEffect(() => {
   let current = 0;
 
@@ -28,7 +28,7 @@ function PremiumHero() {
   }, 6000);
 
   return () => clearInterval(interval);
-}, []);
+}, [images]);
   return (
     <section
       className="

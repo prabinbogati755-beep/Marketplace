@@ -1,11 +1,8 @@
 import {
-  createContext,
-  useContext,
   useState,
   useEffect,
 } from "react";
-
-const LanguageContext = createContext(null);
+import { LanguageContext } from "./LanguageContextInstance";
 
 const translations = {
   en: {
@@ -415,14 +412,4 @@ export function LanguageProvider({ children }) {
       {children}
     </LanguageContext.Provider>
   );
-}
-
-export function useLanguage() {
-  const context = useContext(LanguageContext);
-
-  if (!context) {
-    throw new Error("useLanguage must be used inside LanguageProvider");
-  }
-
-  return context;
 }

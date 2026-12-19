@@ -2,6 +2,12 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const pool = require("../config/db");
+const {
+  buildObjectKey,
+  saveLocalObject,
+  deleteStoredObject,
+  validateAndDecodeImage,
+} = require("../utils/storage");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
@@ -26,6 +32,10 @@ const publicUser = (u) => ({
   username: u.username,
   email: u.email,
   phone: u.phone,
+  avatar_url: u.avatar_url || null,
+  role: u.role || "customer",
+  status: u.status || "active",
+  created_at: u.created_at || null,
 });
 
 // ram -> ram1, ram_42, ram57 ... only ones nobody has taken
@@ -86,7 +96,7 @@ exports.signup = async (req, res) => {
       `
       INSERT INTO users (name, username, email, password_hash)
       VALUES ($1, $2, $3, $4)
-      RETURNING id, name, username, email, phone, created_at;
+      RETURNING id, name, username, email, phone, role, status, created_at;
       `,
       [name, username, email, passwordHash]
     );
@@ -116,7 +126,7 @@ exports.login = async (req, res) => {
     }
 
     const result = await pool.query(
-      `SELECT id, name, username, email, phone, password_hash
+      `SELECT id, name, username, email, phone, avatar_url, role, status, created_at, password_hash
        FROM users WHERE email = $1;`,
       [email]
     );
@@ -134,6 +144,9 @@ exports.login = async (req, res) => {
     if (!passwordOk) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
+    if (user.status && user.status !== "active") {
+      return res.status(403).json({ message: "Your account is suspended. Contact support." });
+    }
 
     res.json({
       message: "Logged in successfully.",
@@ -149,7 +162,7 @@ exports.login = async (req, res) => {
 exports.me = async (req, res) => {
   try {
     const result = await pool.query(
-      "SELECT id, name, username, email, phone FROM users WHERE id = $1;",
+      "SELECT id, name, username, email, phone, avatar_url, role, status, created_at FROM users WHERE id = $1;",
       [req.userId]
     );
 
@@ -157,9 +170,140 @@ exports.me = async (req, res) => {
       return res.status(404).json({ message: "User not found." });
     }
 
-    res.json({ user: result.rows[0] });
+    const sellerRes = await pool.query(
+      "SELECT id, store_name, store_slug, status, rejection_reason FROM sellers WHERE user_id = $1;",
+      [req.userId]
+    );
+
+    res.json({
+      user: publicUser(result.rows[0]),
+      seller: sellerRes.rows[0] || null,
+    });
   } catch (err) {
     console.error("Me error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.updateProfile = async (req, res) => {
+  try {
+    const name = String(req.body.name || "").trim();
+    const phoneRaw = req.body.phone !== undefined ? normalizePhone(req.body.phone) : undefined;
+
+    if (name && name.length < 2) {
+      return res.status(400).json({ message: "Name must be at least 2 characters." });
+    }
+    if (phoneRaw !== undefined && phoneRaw !== "" && !PHONE_REGEX.test(phoneRaw)) {
+      return res.status(400).json({ message: "Please enter a valid 10-digit mobile number." });
+    }
+
+    const current = await pool.query(
+      "SELECT id, name, email, phone, avatar_url FROM users WHERE id = $1;",
+      [req.userId]
+    );
+    if (current.rows.length === 0) {
+      return res.status(404).json({ message: "User not found." });
+    }
+    const u = current.rows[0];
+
+    const updated = await pool.query(
+      `UPDATE users
+       SET name = $1,
+           phone = $2,
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, name, username, email, phone, avatar_url, role, status, created_at;`,
+      [
+        name || u.name,
+        phoneRaw !== undefined ? (phoneRaw || null) : u.phone,
+        req.userId,
+      ]
+    );
+
+    res.json({ message: "Profile updated.", user: publicUser(updated.rows[0]) });
+  } catch (err) {
+    if (err.code === "23505") {
+      return res.status(409).json({ message: duplicateMessage(err) });
+    }
+    console.error("Update profile error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.uploadAvatar = async (req, res) => {
+  try {
+    const { data, fileName, mimeType } = req.body || {};
+    const validated = validateAndDecodeImage({ data, fileName, mimeType });
+    const objectKey = buildObjectKey("profile-photos", `user-${req.userId}`, validated.ext);
+    const saved = await saveLocalObject(objectKey, validated.buffer);
+
+    const prev = await pool.query(
+      "SELECT avatar_object_key FROM users WHERE id = $1;",
+      [req.userId]
+    );
+    const oldKey = prev.rows[0]?.avatar_object_key;
+
+    const updated = await pool.query(
+      `UPDATE users
+       SET avatar_url = $1,
+           avatar_object_key = $2,
+           updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, name, username, email, phone, avatar_url, role, status, created_at;`,
+      [saved.url, saved.objectKey, req.userId]
+    );
+
+    if (oldKey && oldKey !== saved.objectKey) {
+      deleteStoredObject(oldKey).catch(() => {});
+    }
+
+    res.json({
+      message: "Profile photo updated.",
+      avatar_url: saved.url,
+      user: publicUser(updated.rows[0]),
+    });
+  } catch (err) {
+    if (err.message && /allowed|valid|image|between/i.test(err.message)) {
+      return res.status(400).json({ message: err.message });
+    }
+    console.error("Upload avatar error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.changePassword = async (req, res) => {
+  try {
+    const currentPassword = String(req.body.currentPassword || "");
+    const newPassword = String(req.body.newPassword || "");
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({ message: "New password must be at least 8 characters." });
+    }
+
+    const { rows } = await pool.query(
+      "SELECT password_hash FROM users WHERE id = $1;",
+      [req.userId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    if (rows[0].password_hash) {
+      const ok = await bcrypt.compare(currentPassword, rows[0].password_hash);
+      if (!ok) {
+        return res.status(401).json({ message: "Current password is incorrect." });
+      }
+    }
+
+    const hash = await bcrypt.hash(newPassword, 12);
+    await pool.query(
+      "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2;",
+      [hash, req.userId]
+    );
+
+    res.json({ message: "Password updated successfully." });
+  } catch (err) {
+    console.error("Change password error:", err);
     res.status(500).json({ message: "Server Error" });
   }
 };
@@ -293,10 +437,14 @@ exports.verifyOtp = async (req, res) => {
 
     // the code is right: find the account, or create it when signing up
     const found = await pool.query(
-      "SELECT id, name, username, email, phone FROM users WHERE phone = $1;",
+      "SELECT id, name, username, email, phone, role, status FROM users WHERE phone = $1;",
       [phone]
     );
     let user = found.rows[0];
+
+    if (user && user.status && user.status !== "active") {
+      return res.status(403).json({ message: "Your account is suspended. Contact support." });
+    }
 
     if (!user) {
       if (!username) {
@@ -311,7 +459,7 @@ exports.verifyOtp = async (req, res) => {
       const created = await pool.query(
         `INSERT INTO users (name, username, phone)
          VALUES ($1, $2, $3)
-         RETURNING id, name, username, email, phone;`,
+         RETURNING id, name, username, email, phone, role, status;`,
         [name, username, phone]
       );
       user = created.rows[0];

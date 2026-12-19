@@ -1,60 +1,198 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { useAuth } from "./AuthContext";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../hooks/useAuth";
+import { CartContext } from "./CartContextInstance";
 
-const API = "/api/orders";
+const API = "/api/cart";
 
-const CartContext = createContext(null);
+const EMPTY_CART = {
+  items: [],
+  total_items: 0,
+  subtotal: 0,
+  delivery_charge: 0,
+  free_delivery_threshold: 0,
+  total: 0,
+  availability_ok: true,
+};
+
+function numberOrZero(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function normalizeCart(cart) {
+  return {
+    items: Array.isArray(cart?.items) ? cart.items : [],
+    total_items: numberOrZero(cart?.total_items),
+    subtotal: numberOrZero(cart?.subtotal),
+    delivery_charge: numberOrZero(cart?.delivery_charge),
+    free_delivery_threshold: numberOrZero(cart?.free_delivery_threshold),
+    total: numberOrZero(cart?.total),
+    availability_ok: cart?.availability_ok !== false,
+  };
+}
 
 export function CartProvider({ children }) {
-  const { token } = useAuth();
+  const { token, logout } = useAuth();
+  const [cart, setCart] = useState(EMPTY_CART);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleUnauthorized = useCallback(
+    (status) => {
+      if (status === 401 || status === 403) {
+        logout();
+        setCart(EMPTY_CART);
+      }
+    },
+    [logout]
+  );
+
+  const request = useCallback(
+    async (path = "", options = {}) => {
+      if (!token) throw new Error("Please log in to use the cart.");
+
+      const response = await fetch(`${API}${path}`, {
+        ...options,
+        headers: {
+          ...(options.body ? { "Content-Type": "application/json" } : {}),
+          Authorization: `Bearer ${token}`,
+          ...(options.headers || {}),
+        },
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (response.status === 401 || response.status === 403) {
+        handleUnauthorized(response.status);
+        throw new Error(data.message || "Your login has expired.");
+      }
+      if (!response.ok) {
+        throw new Error(data.message || "Could not update the cart.");
+      }
+      return data;
+    },
+    [handleUnauthorized, token]
+  );
 
   const refresh = useCallback(async () => {
+    if (!token) {
+      setCart(EMPTY_CART);
+      setError("");
+      return;
+    }
+
+    setCart(EMPTY_CART);
+    setLoading(true);
+    setError("");
+    try {
+      setCart(normalizeCart(await request()));
+    } catch (err) {
+      setError(err.message || "Could not load the cart.");
+    } finally {
+      setLoading(false);
+    }
+  }, [request, token]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadCart() {
+      await Promise.resolve();
+      if (!cancelled) await refresh();
+    }
+    loadCart();
+    return () => {
+      cancelled = true;
+    };
+  }, [refresh]);
+
+  const refreshOrders = useCallback(async () => {
     if (!token) {
       setOrders([]);
       return;
     }
-    setLoading(true);
+    setOrdersLoading(true);
     try {
-      const res = await fetch(API, {
+      const response = await fetch("/api/orders", {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (res.ok) setOrders(await res.json());
-    } catch {
-      /* keep the old list if the request fails */
+      const data = await response.json().catch(() => []);
+      if (response.status === 401 || response.status === 403) {
+        handleUnauthorized(response.status);
+        setOrders([]);
+      } else if (response.ok) {
+        setOrders(Array.isArray(data) ? data : []);
+      }
     } finally {
-      setLoading(false);
+      setOrdersLoading(false);
     }
-  }, [token]);
+  }, [handleUnauthorized, token]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  // action is "checkout" or "cancel"
-  async function updateOrder(id, action) {
-    const res = await fetch(`${API}/${id}/${action}`, {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${token}` },
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) refreshOrders();
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.message || "Something went wrong.");
-    await refresh();
-    return data;
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshOrders]);
+
+  async function addItem(productId, quantity = 1) {
+    setError("");
+    const data = await request("", {
+      method: "POST",
+      body: JSON.stringify({ product_id: productId, quantity }),
+    });
+    setCart(normalizeCart(data));
+    return normalizeCart(data);
   }
 
-  const pendingCount = orders.filter((o) => o.status === "pending").length;
+  async function updateItem(productId, quantity) {
+    setError("");
+    const data = await request(`/${encodeURIComponent(productId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ quantity }),
+    });
+    setCart(normalizeCart(data));
+    return normalizeCart(data);
+  }
+
+  async function removeItem(productId) {
+    setError("");
+    const data = await request(`/${encodeURIComponent(productId)}`, {
+      method: "DELETE",
+    });
+    setCart(normalizeCart(data));
+    return normalizeCart(data);
+  }
+
+  async function clearCart() {
+    setError("");
+    const data = await request("", { method: "DELETE" });
+    setCart(normalizeCart(data));
+    return normalizeCart(data);
+  }
 
   return (
     <CartContext.Provider
-      value={{ orders, loading, pendingCount, refresh, updateOrder }}
+      value={{
+        cart,
+        orders,
+        items: cart.items,
+        loading,
+        ordersLoading,
+        error,
+        refresh,
+        refreshOrders,
+        addItem,
+        updateItem,
+        removeItem,
+        clearCart,
+        pendingCount: cart.total_items,
+      }}
     >
       {children}
     </CartContext.Provider>
   );
-}
-
-export function useCart() {
-  return useContext(CartContext);
 }
