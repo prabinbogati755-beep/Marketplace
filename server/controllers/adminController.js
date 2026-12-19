@@ -1,0 +1,775 @@
+const pool = require("../config/db");
+const { logAudit, createNotification } = require("../utils/logger");
+
+// GET /api/admin/overview
+exports.overview = async (req, res) => {
+  try {
+    const [users, sellers, products, orders, reports, returns, payouts] = await Promise.all([
+      pool.query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'active')::int AS active FROM users;"),
+      pool.query("SELECT COUNT(*) FILTER (WHERE status = 'approved')::int AS approved, COUNT(*) FILTER (WHERE status = 'pending')::int AS pending FROM sellers;"),
+      pool.query("SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'pending')::int AS pending, COUNT(*) FILTER (WHERE status = 'approved' AND is_active = TRUE)::int AS active FROM products;"),
+      pool.query("SELECT COUNT(*)::int AS total, COALESCE(SUM(total) FILTER (WHERE status <> 'cancelled'), 0)::numeric AS gross_revenue FROM orders;"),
+      pool.query("SELECT COUNT(*) FILTER (WHERE status = 'open')::int AS open FROM reports;"),
+      pool.query("SELECT COUNT(*) FILTER (WHERE status = 'requested')::int AS pending FROM returns_refunds;"),
+      pool.query("SELECT COUNT(*) FILTER (WHERE status IN ('requested','approved'))::int AS pending FROM seller_payouts;"),
+    ]);
+
+    res.json({
+      users: users.rows[0],
+      sellers: sellers.rows[0],
+      products: products.rows[0],
+      orders: {
+        total: orders.rows[0].total,
+        gross_revenue: Number(orders.rows[0].gross_revenue),
+      },
+      open_reports: reports.rows[0].open,
+      pending_returns: returns.rows[0].pending,
+      pending_payouts: payouts.rows[0].pending,
+    });
+  } catch (err) {
+    console.error("Admin overview error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/users
+exports.listUsers = async (req, res) => {
+  try {
+    const search = String(req.query.search || "").trim();
+    const params = [];
+    let where = "";
+    if (search) {
+      params.push(`%${search}%`);
+      where = "WHERE name ILIKE $1 OR username ILIKE $1 OR COALESCE(email,'') ILIKE $1 OR COALESCE(phone,'') ILIKE $1";
+    }
+    const { rows } = await pool.query(
+      `SELECT id, name, username, email, phone, role, status, created_at
+       FROM users ${where}
+       ORDER BY created_at DESC LIMIT 200;`,
+      params
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list users error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/users/:id/status
+exports.updateUserStatus = async (req, res) => {
+  const id = Number(req.params.id);
+  const status = req.body.status === "suspended" ? "suspended" : "active";
+  const reason = String(req.body.reason || "").trim() || null;
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid user." });
+  if (id === req.userId) return res.status(400).json({ message: "You cannot suspend your own account." });
+
+  try {
+    const upd = await pool.query(
+      "UPDATE users SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, name, username, email, role, status;",
+      [status, id]
+    );
+    if (upd.rows.length === 0) return res.status(404).json({ message: "User not found." });
+
+    await logAudit(pool, {
+      adminId: req.userId,
+      action: `user_${status}`,
+      targetType: "user",
+      targetId: id,
+      reason,
+    });
+
+    res.json(upd.rows[0]);
+  } catch (err) {
+    console.error("Admin update user status error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/sellers
+exports.listSellers = async (req, res) => {
+  try {
+    const status = String(req.query.status || "").trim();
+    const params = [];
+    let where = "";
+    if (status) {
+      params.push(status);
+      where = "WHERE s.status = $1";
+    }
+    const { rows } = await pool.query(
+      `SELECT s.*, u.username, u.email AS user_email, u.status AS user_status
+       FROM sellers s
+       JOIN users u ON u.id = s.user_id
+       ${where}
+       ORDER BY s.created_at DESC;`,
+      params
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list sellers error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/sellers/:id/review
+exports.reviewSeller = async (req, res) => {
+  const id = Number(req.params.id);
+  const action = String(req.body.action || "").trim().toLowerCase();
+  const reason = String(req.body.reason || "").trim() || null;
+
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid seller." });
+  const map = {
+    approve: "approved",
+    reject: "rejected",
+    suspend: "suspended",
+    reactivate: "approved",
+  };
+  const nextStatus = map[action];
+  if (!nextStatus) return res.status(400).json({ message: "Invalid action." });
+  if (action === "reject" && !reason) {
+    return res.status(400).json({ message: "Rejection reason is required." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const upd = await client.query(
+      `UPDATE sellers
+       SET status = $1::varchar,
+           rejection_reason = $2,
+           approved_by = CASE WHEN $1::text = 'approved' THEN $3 ELSE approved_by END,
+           approved_at = CASE WHEN $1::text = 'approved' THEN NOW() ELSE approved_at END,
+           updated_at = NOW()
+       WHERE id = $4
+       RETURNING *;`,
+      [nextStatus, action === "reject" || action === "suspend" ? reason : null, req.userId, id]
+    );
+    if (upd.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Seller not found." });
+    }
+    const seller = upd.rows[0];
+
+    if (nextStatus === "approved") {
+      await client.query(
+        "UPDATE users SET role = CASE WHEN role = 'admin' THEN 'admin' ELSE 'seller' END, updated_at = NOW() WHERE id = $1;",
+        [seller.user_id]
+      );
+    }
+
+    await createNotification(client, {
+      userId: seller.user_id,
+      title: `Seller Application ${nextStatus.toUpperCase()}`,
+      message:
+        nextStatus === "approved"
+          ? `Your store '${seller.store_name}' is approved! You can now list products.`
+          : `Your store '${seller.store_name}' status is now ${nextStatus}.${reason ? ` Reason: ${reason}` : ""}`,
+      type: "seller",
+      link: "/seller",
+    });
+
+    await logAudit(client, {
+      adminId: req.userId,
+      action: `seller_${action}`,
+      targetType: "seller",
+      targetId: id,
+      reason,
+    });
+
+    await client.query("COMMIT");
+    res.json(seller);
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Admin review seller error:", err);
+    res.status(500).json({ message: "Server Error" });
+  } finally {
+    client.release();
+  }
+};
+
+// PATCH /api/admin/sellers/:id/commission
+exports.updateSellerCommission = async (req, res) => {
+  const id = Number(req.params.id);
+  const rate = Number(req.body.commission_rate);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(rate) || rate < 0 || rate > 50) {
+    return res.status(400).json({ message: "Commission rate must be between 0 and 50%." });
+  }
+  try {
+    const upd = await pool.query(
+      "UPDATE sellers SET commission_rate = $1, updated_at = NOW() WHERE id = $2 RETURNING *;",
+      [rate, id]
+    );
+    if (upd.rows.length === 0) return res.status(404).json({ message: "Seller not found." });
+    await logAudit(pool, {
+      adminId: req.userId,
+      action: "update_seller_commission",
+      targetType: "seller",
+      targetId: id,
+      metadata: { commission_rate: rate },
+    });
+    res.json(upd.rows[0]);
+  } catch (err) {
+    console.error("Update seller commission error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/products
+exports.listProducts = async (req, res) => {
+  try {
+    const status = String(req.query.status || "").trim();
+    const params = [];
+    let where = "";
+    if (status) {
+      params.push(status);
+      where = "WHERE p.status = $1";
+    }
+    const { rows } = await pool.query(
+      `SELECT p.*, c.name AS category, s.store_name AS seller_name,
+              (SELECT image_url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.display_order LIMIT 1) AS image
+       FROM products p
+       LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN sellers s ON s.id = p.seller_id
+       ${where}
+       ORDER BY p.created_at DESC, p.id DESC;`,
+      params
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list products error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/products/:id/moderate
+exports.moderateProduct = async (req, res) => {
+  const id = Number(req.params.id);
+  const action = String(req.body.action || "").trim().toLowerCase();
+  const reason = String(req.body.reason || "").trim() || null;
+  const categoryId = req.body.category_id !== undefined ? Number(req.body.category_id) : null;
+
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid product." });
+
+  const statusMap = {
+    approve: "approved",
+    reject: "rejected",
+    request_correction: "correction_requested",
+    suspend: "suspended",
+  };
+
+  try {
+    const existing = await pool.query(
+      `SELECT p.*, s.user_id AS seller_user_id
+       FROM products p
+       LEFT JOIN sellers s ON s.id = p.seller_id
+       WHERE p.id = $1;`,
+      [id]
+    );
+    if (existing.rows.length === 0) return res.status(404).json({ message: "Product not found." });
+    const prod = existing.rows[0];
+
+    let nextStatus = prod.status;
+    let nextActive = prod.is_active;
+    if (action && statusMap[action]) {
+      nextStatus = statusMap[action];
+      if (action === "approve") nextActive = true;
+      if (action === "suspend") nextActive = false;
+      if ((action === "reject" || action === "request_correction") && !reason) {
+        return res.status(400).json({ message: "A reason is required for rejection or correction requests." });
+      }
+    }
+
+    const nextCatId = Number.isInteger(categoryId) && categoryId > 0 ? categoryId : prod.category_id;
+    const upd = await pool.query(
+      `UPDATE products
+       SET status = $1,
+           is_active = $2,
+           category_id = $3,
+           rejection_reason = $4,
+           updated_at = NOW()
+       WHERE id = $5
+       RETURNING *;`,
+      [
+        nextStatus,
+        nextActive,
+        nextCatId,
+        action === "approve" ? null : reason || prod.rejection_reason,
+        id,
+      ]
+    );
+
+    if (prod.seller_user_id && action) {
+      await createNotification(pool, {
+        userId: prod.seller_user_id,
+        title: `Product Moderation: ${prod.name}`,
+        message: `Status changed to ${nextStatus}.${reason ? ` Note: ${reason}` : ""}`,
+        type: "moderation",
+        link: "/seller",
+      });
+    }
+
+    await logAudit(pool, {
+      adminId: req.userId,
+      action: action ? `product_${action}` : "product_reassign_category",
+      targetType: "product",
+      targetId: id,
+      reason,
+      metadata: { category_id: nextCatId, status: nextStatus },
+    });
+
+    res.json(upd.rows[0]);
+  } catch (err) {
+    console.error("Moderate product error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/orders
+exports.listOrders = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT o.*, u.username, u.email AS customer_email,
+              COALESCE(
+                json_agg(
+                  json_build_object(
+                    'id', i.id, 'product_id', i.product_id, 'product_name', i.product_name,
+                    'quantity', i.quantity, 'line_total', i.line_total, 'status', i.status,
+                    'seller_name', COALESCE(s.store_name, 'BuyWise Direct')
+                  )
+                ) FILTER (WHERE i.id IS NOT NULL), '[]'
+              ) AS items
+       FROM orders o
+       JOIN users u ON u.id = o.user_id
+       LEFT JOIN order_items i ON i.order_id = o.id
+       LEFT JOIN sellers s ON s.id = i.seller_id
+       GROUP BY o.id, u.username, u.email
+       ORDER BY o.created_at DESC
+       LIMIT 200;`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list orders error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/orders/:id/status
+exports.updateOrderStatus = async (req, res) => {
+  const id = Number(req.params.id);
+  const status = String(req.body.status || "").trim().toLowerCase();
+  const note = String(req.body.note || "").trim() || `Admin updated status to ${status}.`;
+  const valid = ["placed", "confirmed", "processing", "packed", "shipped", "delivered", "cancelled", "returned", "refunded"];
+  if (!Number.isInteger(id) || id <= 0 || !valid.includes(status)) {
+    return res.status(400).json({ message: "Invalid order or status." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const upd = await client.query(
+      `UPDATE orders
+       SET status = $1,
+           payment_status = CASE WHEN $1 = 'refunded' THEN 'refunded'
+                                 ELSE payment_status END,
+           updated_at = NOW()
+       WHERE id = $2
+       RETURNING *;`,
+      [status, id]
+    );
+    if (upd.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Order not found." });
+    }
+    await client.query("UPDATE order_items SET status = $1, updated_at = NOW() WHERE order_id = $2;", [status, id]);
+    await client.query(
+      "INSERT INTO order_status_history (order_id, status, note, changed_by) VALUES ($1, $2, $3, $4);",
+      [id, status, note, req.userId]
+    );
+    await createNotification(client, {
+      userId: upd.rows[0].user_id,
+      title: `Order #${id} ${status.toUpperCase()}`,
+      message: note,
+      type: "order",
+      link: `/orders/${id}`,
+    });
+    await logAudit(client, {
+      adminId: req.userId,
+      action: "order_status_updated",
+      targetType: "order",
+      targetId: id,
+      reason: note,
+      metadata: { status },
+    });
+    await client.query("COMMIT");
+    res.json(upd.rows[0]);
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Admin update order status error:", err);
+    res.status(500).json({ message: "Server Error" });
+  } finally {
+    client.release();
+  }
+};
+
+// PATCH /api/admin/orders/:id/payment-status
+exports.updatePaymentStatus = async (req, res) => {
+  const id = Number(req.params.id);
+  const paymentStatus = String(req.body.payment_status || "").trim().toLowerCase();
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Invalid order." });
+  }
+  if (!["pending", "collected", "refunded"].includes(paymentStatus)) {
+    return res.status(400).json({ message: "Invalid COD payment status." });
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE orders
+       SET payment_status = $1, updated_at = NOW()
+       WHERE id = $2 AND payment_method = 'cash_on_delivery'
+       RETURNING *;`,
+      [paymentStatus, id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "COD order not found." });
+    }
+    await logAudit(pool, {
+      adminId: req.userId,
+      action: "cod_payment_status_updated",
+      targetType: "order",
+      targetId: id,
+      metadata: { paymentStatus },
+    });
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error("Update COD payment status error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/returns
+exports.listReturns = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT r.*, u.username, o.total AS order_total, o.status AS order_status
+       FROM returns_refunds r
+       JOIN users u ON u.id = r.user_id
+       JOIN orders o ON o.id = r.order_id
+       ORDER BY r.created_at DESC;`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list returns error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/returns/:id
+exports.processReturn = async (req, res) => {
+  const id = Number(req.params.id);
+  const status = ["approved", "rejected", "refunded"].includes(req.body.status) ? req.body.status : null;
+  const adminNote = String(req.body.admin_note || "").trim() || null;
+  if (!Number.isInteger(id) || id <= 0 || !status) {
+    return res.status(400).json({ message: "Invalid return request or status." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const upd = await client.query(
+      `UPDATE returns_refunds
+       SET status = $1, admin_note = $2, processed_by = $3, processed_at = NOW(), updated_at = NOW()
+       WHERE id = $4
+       RETURNING *;`,
+      [status, adminNote, req.userId, id]
+    );
+    if (upd.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Return request not found." });
+    }
+    const ret = upd.rows[0];
+    if (status === "refunded" || status === "approved") {
+      const orderStatus = status === "refunded" ? "refunded" : "returned";
+      await client.query(
+        "UPDATE orders SET status = $1, payment_status = CASE WHEN $1 = 'refunded' THEN 'refunded' ELSE payment_status END, updated_at = NOW() WHERE id = $2;",
+        [orderStatus, ret.order_id]
+      );
+      await client.query(
+        "INSERT INTO order_status_history (order_id, status, note, changed_by) VALUES ($1, $2, $3, $4);",
+        [ret.order_id, orderStatus, adminNote || `Return/refund ${status}.`, req.userId]
+      );
+    }
+    await createNotification(client, {
+      userId: ret.user_id,
+      title: `Return/Refund #${ret.id} ${status.toUpperCase()}`,
+      message: adminNote || `Your request for Order #${ret.order_id} has been ${status}.`,
+      type: "return",
+      link: `/orders/${ret.order_id}`,
+    });
+    await logAudit(client, {
+      adminId: req.userId,
+      action: `return_${status}`,
+      targetType: "return",
+      targetId: id,
+      reason: adminNote,
+    });
+    await client.query("COMMIT");
+    res.json(ret);
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Process return error:", err);
+    res.status(500).json({ message: "Server Error" });
+  } finally {
+    client.release();
+  }
+};
+
+// GET /api/admin/reports
+exports.listReports = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT r.*, u.username AS reporter_username
+       FROM reports r
+       LEFT JOIN users u ON u.id = r.reporter_id
+       ORDER BY r.created_at DESC;`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list reports error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/reports/:id
+exports.resolveReport = async (req, res) => {
+  const id = Number(req.params.id);
+  const status = ["investigating", "resolved", "dismissed"].includes(req.body.status) ? req.body.status : null;
+  const resolutionNote = String(req.body.resolution_note || "").trim() || null;
+  if (!Number.isInteger(id) || id <= 0 || !status) {
+    return res.status(400).json({ message: "Invalid report or status." });
+  }
+  try {
+    const upd = await pool.query(
+      `UPDATE reports
+       SET status = $1, resolution_note = $2, resolved_by = $3,
+           resolved_at = CASE WHEN $1 IN ('resolved','dismissed') THEN NOW() ELSE resolved_at END,
+           updated_at = NOW()
+       WHERE id = $4
+       RETURNING *;`,
+      [status, resolutionNote, req.userId, id]
+    );
+    if (upd.rows.length === 0) return res.status(404).json({ message: "Report not found." });
+    await logAudit(pool, {
+      adminId: req.userId,
+      action: `report_${status}`,
+      targetType: "report",
+      targetId: id,
+      reason: resolutionNote,
+    });
+    res.json(upd.rows[0]);
+  } catch (err) {
+    console.error("Resolve report error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/reviews
+exports.listReviews = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT r.*, p.name AS product_name
+       FROM reviews r
+       JOIN products p ON p.id = r.product_id
+       ORDER BY r.review_date DESC
+       LIMIT 200;`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list reviews error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/reviews/:id
+exports.moderateReview = async (req, res) => {
+  const id = Number(req.params.id);
+  const status = ["published", "hidden"].includes(req.body.status) ? req.body.status : null;
+  if (!Number.isInteger(id) || id <= 0 || !status) {
+    return res.status(400).json({ message: "Invalid review or status." });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const upd = await client.query(
+      "UPDATE reviews SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *;",
+      [status, id]
+    );
+    if (upd.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Review not found." });
+    }
+    const productId = upd.rows[0].product_id;
+    await client.query(
+      `UPDATE products
+       SET rating = COALESCE((SELECT ROUND(AVG(rating)::numeric, 2) FROM reviews WHERE product_id = $1 AND status = 'published'), 0),
+           reviews = (SELECT COUNT(*)::int FROM reviews WHERE product_id = $1 AND status = 'published')
+       WHERE id = $1;`,
+      [productId]
+    );
+    await logAudit(client, {
+      adminId: req.userId,
+      action: `review_${status}`,
+      targetType: "review",
+      targetId: id,
+    });
+    await client.query("COMMIT");
+    res.json(upd.rows[0]);
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Moderate review error:", err);
+    res.status(500).json({ message: "Server Error" });
+  } finally {
+    client.release();
+  }
+};
+
+// GET /api/admin/settings & PUT /api/admin/settings
+exports.getSettings = async (req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT key, value, updated_at FROM platform_settings ORDER BY key;");
+    res.json(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+  } catch (err) {
+    console.error("Get settings error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.updateSettings = async (req, res) => {
+  const allowed = ["default_commission_rate", "delivery_charge", "free_delivery_threshold"];
+  try {
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) {
+        const val = Number(req.body[key]);
+        if (!Number.isFinite(val) || val < 0) {
+          return res.status(400).json({ message: `Invalid value for ${key}.` });
+        }
+        await pool.query(
+          `INSERT INTO platform_settings (key, value, updated_by, updated_at)
+           VALUES ($1, $2, $3, NOW())
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW();`,
+          [key, String(val), req.userId]
+        );
+      }
+    }
+    await logAudit(pool, {
+      adminId: req.userId,
+      action: "update_platform_settings",
+      targetType: "settings",
+      metadata: req.body,
+    });
+    const { rows } = await pool.query("SELECT key, value FROM platform_settings ORDER BY key;");
+    res.json(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+  } catch (err) {
+    console.error("Update settings error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/payouts & PATCH /api/admin/payouts/:id
+exports.listPayouts = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT sp.*, s.store_name, u.username
+       FROM seller_payouts sp
+       JOIN sellers s ON s.id = sp.seller_id
+       JOIN users u ON u.id = s.user_id
+       ORDER BY sp.created_at DESC;`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list payouts error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.processPayout = async (req, res) => {
+  const id = Number(req.params.id);
+  const status = ["approved", "completed", "rejected"].includes(req.body.status) ? req.body.status : null;
+  const settlementRef = String(req.body.settlement_reference || "").trim() || null;
+  const settlementDate = String(req.body.settlement_date || "").trim() || null;
+  const adminNote = String(req.body.admin_note || "").trim() || null;
+
+  if (!Number.isInteger(id) || id <= 0 || !status) {
+    return res.status(400).json({ message: "Invalid payout or status." });
+  }
+  if (status === "completed" && (!settlementRef || !settlementDate)) {
+    return res.status(400).json({ message: "A settlement reference and settlement date are required to complete a payout." });
+  }
+  if (settlementDate && !/^\d{4}-\d{2}-\d{2}$/.test(settlementDate)) {
+    return res.status(400).json({ message: "Settlement date must use YYYY-MM-DD." });
+  }
+
+  try {
+    const upd = await pool.query(
+      `UPDATE seller_payouts
+       SET status = $1::varchar,
+           settlement_reference = COALESCE($2, settlement_reference),
+           settlement_date = CASE WHEN $1::text = 'completed' THEN $6::date ELSE settlement_date END,
+           admin_note = COALESCE($3, admin_note),
+           processed_by = $4,
+           updated_at = NOW()
+       WHERE id = $5
+       RETURNING *;`,
+      [status, settlementRef, adminNote, req.userId, id, settlementDate]
+    );
+    if (upd.rows.length === 0) return res.status(404).json({ message: "Payout not found." });
+
+    const sellerRes = await pool.query("SELECT user_id, store_name FROM sellers WHERE id = $1;", [upd.rows[0].seller_id]);
+    if (sellerRes.rows.length > 0) {
+      await createNotification(pool, {
+        userId: sellerRes.rows[0].user_id,
+        title: `Payout #${id} ${status.toUpperCase()}`,
+        message: `Your payout of NPR ${upd.rows[0].amount} is now ${status}.${settlementRef ? ` Ref: ${settlementRef}` : ""}`,
+        type: "payout",
+        link: "/seller",
+      });
+    }
+
+    await logAudit(pool, {
+      adminId: req.userId,
+      action: `payout_${status}`,
+      targetType: "seller_payout",
+      targetId: id,
+      reason: adminNote,
+      metadata: { settlement_reference: settlementRef, settlement_date: settlementDate },
+    });
+
+    res.json(upd.rows[0]);
+  } catch (err) {
+    console.error("Process payout error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/logs
+exports.listLogs = async (req, res) => {
+  try {
+    const [audit, activity] = await Promise.all([
+      pool.query(
+        `SELECT a.*, u.username AS admin_username
+         FROM audit_logs a
+         LEFT JOIN users u ON u.id = a.admin_id
+         ORDER BY a.created_at DESC LIMIT 100;`
+      ),
+      pool.query(
+        `SELECT l.*, u.username AS actor_username
+         FROM activity_logs l
+         LEFT JOIN users u ON u.id = l.actor_id
+         ORDER BY l.created_at DESC LIMIT 100;`
+      ),
+    ]);
+    res.json({ audit_logs: audit.rows, activity_logs: activity.rows });
+  } catch (err) {
+    console.error("Admin list logs error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
