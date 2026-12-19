@@ -5,6 +5,48 @@ Branch: `finish-buywise`
 
 ## Design-only pass
 
+## UI cleanup and CSV pass
+
+Kept seller pages:
+- Overview
+- My products
+- Add product
+- Orders
+- Earnings and payouts
+- Store profile
+
+Removed/hid from seller sidebar:
+- Separate Inventory (its useful stock/movement content remains represented
+  through My products and existing inventory API/data).
+
+Kept admin pages:
+- Overview
+- Approvals
+- Users
+- Products
+- Categories
+- Orders
+- Reports
+- Payouts
+- Activity log
+
+Removed/hid from admin sidebar:
+- Customers/Sellers split (combined under Users/Approvals).
+- Separate Returns, Reviews and Settings pages (their useful data remains
+  reachable through Orders, Reports and Payouts/Categories or existing APIs,
+  but full-purpose UI consolidation remains incomplete).
+
+Added read-only admin CSV exports:
+- Orders
+- Users
+- Products
+- Payouts
+- Activity log
+- Sales report by from/to date
+
+The API test verifies admin receives 200 CSV responses and customer/seller
+receive 403.
+
 The seller and admin portals were redesigned using the existing customer
 navbar, colors, sizing and Lucide icon set. No API, database, authentication
 or business-logic files were changed in this pass.

@@ -240,6 +240,14 @@ async function main() {
   console.log(`complaint status=${result.status}`);
   result = await customer("/api/notifications");
   console.log(`notifications status=${result.status}`);
+
+  for (const name of ["orders", "users", "products", "payouts", "activity", "sales"]) {
+    const adminExport = await admin(`/api/admin/exports/${name}.csv`);
+    console.log(`admin ${name} csv status=${adminExport.status}`);
+    const customerExport = await customer(`/api/admin/exports/${name}.csv`);
+    const sellerExport = await seller(`/api/admin/exports/${name}.csv`);
+    console.log(`${name} exports denied customer=${customerExport.status === 403} seller=${sellerExport.status === 403}`);
+  }
 }
 
 main().catch((err) => {

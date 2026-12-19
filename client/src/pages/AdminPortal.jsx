@@ -4,8 +4,6 @@ import {
   LayoutDashboard,
   MessageSquareText,
   Package,
-  ReceiptText,
-  RotateCcw,
   ScrollText,
   Settings,
   ShoppingCart,
@@ -19,16 +17,14 @@ import { useToast } from "../hooks/useToast";
 
 const NAV_ITEMS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "users", label: "Customers", icon: Users },
-  { id: "sellers", label: "Sellers", icon: Store },
+  { id: "approvals", label: "Approvals", icon: Store },
+  { id: "users", label: "Users", icon: Users },
   { id: "products", label: "Products", icon: Package },
   { id: "orders", label: "Orders", icon: ShoppingCart },
-  { id: "returns", label: "Returns", icon: RotateCcw },
   { id: "reports", label: "Reports", icon: MessageSquareText },
-  { id: "reviews", label: "Reviews", icon: ReceiptText },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "categories", label: "Categories", icon: Settings },
   { id: "payouts", label: "Payouts", icon: CircleDollarSign },
-  { id: "logs", label: "Audit logs", icon: ScrollText },
+  { id: "logs", label: "Activity log", icon: ScrollText },
 ];
 
 const money = (value) =>
@@ -255,6 +251,28 @@ export default function AdminPortal() {
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(null);
   const [drawer, setDrawer] = useState(null);
+  const [approvalTab, setApprovalTab] = useState("sellers");
+  const [salesFrom, setSalesFrom] = useState("");
+  const [salesTo, setSalesTo] = useState("");
+
+  async function downloadCsv(path, filename) {
+    try {
+      const response = await fetch(path, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Could not export CSV.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast("CSV export downloaded.", "success");
+    } catch (err) {
+      toast(err.message || "Could not export CSV.", "error");
+    }
+  }
 
   const api = useCallback(
     async (path, options = {}) => {
@@ -327,9 +345,7 @@ export default function AdminPortal() {
   const sellerRows = Array.isArray(data.sellers) ? data.sellers : [];
   const productRows = Array.isArray(data.products) ? data.products : [];
   const orderRows = Array.isArray(data.orders) ? data.orders : [];
-  const returnRows = Array.isArray(data.returns) ? data.returns : [];
   const reportRows = Array.isArray(data.reports) ? data.reports : [];
-  const reviewRows = Array.isArray(data.reviews) ? data.reviews : [];
   const payoutRows = Array.isArray(data.payouts) ? data.payouts : [];
   const logRows = Array.isArray(data.logs) ? data.logs : [];
 
@@ -382,6 +398,16 @@ export default function AdminPortal() {
         <>
           {tab === "overview" ? (
             <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-slate-900">Overview</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="date" value={salesFrom} onChange={(e) => setSalesFrom(e.target.value)} aria-label="Sales from" className="h-9 rounded border border-slate-300 px-2 text-sm" />
+                  <input type="date" value={salesTo} onChange={(e) => setSalesTo(e.target.value)} aria-label="Sales to" className="h-9 rounded border border-slate-300 px-2 text-sm" />
+                  <button type="button" onClick={() => downloadCsv(`/api/admin/exports/sales.csv?from=${encodeURIComponent(salesFrom)}&to=${encodeURIComponent(salesTo)}`, "sales-report.csv")} className="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50">
+                    Sales report
+                  </button>
+                </div>
+              </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {overviewCards.map(([label, value]) => (
                   <div key={label} className="rounded-md border border-slate-200 bg-white p-4">
@@ -414,7 +440,10 @@ export default function AdminPortal() {
 
           {tab === "users" ? (
             <section className="rounded-md border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 font-semibold text-slate-900">Customers</h2>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="font-semibold text-slate-900">Users</h2>
+                <button type="button" onClick={() => downloadCsv("/api/admin/exports/users.csv", "users.csv")} className="h-9 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50">Export CSV</button>
+              </div>
               <DataTable
                 columns={userColumns}
                 rows={usersRows}
@@ -424,9 +453,20 @@ export default function AdminPortal() {
             </section>
           ) : null}
 
-          {tab === "sellers" ? (
+          {tab === "approvals" ? (
             <section className="rounded-md border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 font-semibold text-slate-900">Sellers</h2>
+              <h2 className="mb-3 font-semibold text-slate-900">Approvals</h2>
+              <div className="mb-3 flex gap-2 border-b border-slate-200">
+                <button type="button" onClick={() => setApprovalTab("sellers")} className={`px-3 py-2 text-sm ${approvalTab === "sellers" ? "border-b-2 border-[#FFA41C] font-semibold" : "text-slate-600"}`}>Seller applications</button>
+                <button type="button" onClick={() => setApprovalTab("products")} className={`px-3 py-2 text-sm ${approvalTab === "products" ? "border-b-2 border-[#FFA41C] font-semibold" : "text-slate-600"}`}>Pending products</button>
+              </div>
+              {approvalTab === "products" ? (
+                <DataTable
+                  columns={productColumns}
+                  rows={productRows.filter((row) => row.status === "pending")}
+                  emptyMessage="No pending products."
+                />
+              ) : (
               <DataTable
                 columns={[
                   ...sellerColumns,
@@ -485,12 +525,16 @@ export default function AdminPortal() {
                 emptyMessage="No sellers."
                 onRowClick={(row) => setDrawer({ type: "seller", row })}
               />
+              )}
             </section>
           ) : null}
 
           {tab === "products" ? (
             <section className="rounded-md border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 font-semibold text-slate-900">Products</h2>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="font-semibold text-slate-900">Products</h2>
+                <button type="button" onClick={() => downloadCsv("/api/admin/exports/products.csv", "products.csv")} className="h-9 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50">Export CSV</button>
+              </div>
               <DataTable
                 columns={[
                   ...productColumns,
@@ -551,7 +595,10 @@ export default function AdminPortal() {
 
           {tab === "orders" ? (
             <section className="rounded-md border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 font-semibold text-slate-900">Orders</h2>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="font-semibold text-slate-900">Orders</h2>
+                <button type="button" onClick={() => downloadCsv("/api/admin/exports/orders.csv", "orders.csv")} className="h-9 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50">Export CSV</button>
+              </div>
               <DataTable
                 columns={orderColumns}
                 rows={orderRows}
@@ -561,11 +608,15 @@ export default function AdminPortal() {
             </section>
           ) : null}
 
-          {["returns", "reports", "reviews", "payouts", "logs"].includes(tab) ? (
+          {["reports", "payouts", "logs"].includes(tab) ? (
             <section className="rounded-md border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 font-semibold text-slate-900">
-                {NAV_ITEMS.find((item) => item.id === tab)?.label}
-              </h2>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="font-semibold text-slate-900">
+                  {NAV_ITEMS.find((item) => item.id === tab)?.label}
+                </h2>
+                {tab === "payouts" ? <button type="button" onClick={() => downloadCsv("/api/admin/exports/payouts.csv", "payouts.csv")} className="h-9 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50">Export CSV</button> : null}
+                {tab === "logs" ? <button type="button" onClick={() => downloadCsv("/api/admin/exports/activity.csv", "activity.csv")} className="h-9 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50">Export CSV</button> : null}
+              </div>
               <DataTable
                 columns={[
                   { key: "id", label: "ID" },
@@ -573,22 +624,18 @@ export default function AdminPortal() {
                   { key: "created_at", label: "Date" },
                 ]}
                 rows={
-                  tab === "returns"
-                    ? returnRows
-                    : tab === "reports"
-                      ? reportRows
-                      : tab === "reviews"
-                        ? reviewRows
-                        : tab === "payouts"
-                          ? payoutRows
-                          : logRows
+                  tab === "reports"
+                    ? reportRows
+                    : tab === "payouts"
+                      ? payoutRows
+                      : logRows
                 }
                 emptyMessage={`No ${tab}.`}
               />
             </section>
           ) : null}
 
-          {tab === "settings" ? (
+          {tab === "categories" ? (
             <section className="rounded-md border border-slate-200 bg-white p-4">
               <h2 className="font-semibold text-slate-900">Platform settings</h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
