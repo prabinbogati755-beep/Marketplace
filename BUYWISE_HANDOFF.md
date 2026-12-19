@@ -1,170 +1,116 @@
-# BUYWISE — Current Completion Handoff
+# BUYWISE — FINAL LOCAL STATUS
 
 Last updated: 2026-12-19
 Branch: `finish-buywise`
 
-## Current result
+## Summary
 
-This branch contains substantial local implementation and verified API/build
-checks. It is not claimed complete end-to-end because browser automation,
-responsive visual verification, live persistent media, and production
-verification are not available in this run.
+BuyWise has substantial implemented customer, seller and admin/API flows and
+passes local lint, build, backend syntax, migration and API-suite checks.
+Browser testing is available. Desktop and 390px-width customer/admin/seller
+routes were exercised, but not every UI workflow or external-media scenario
+has been browser-automated.
 
-## COMPLETED AND VERIFIED
+## PASS
 
-- Frontend ESLint passes: `npm run lint -- --no-cache`.
-- Frontend production build passes: `npm run build`.
-- All server JavaScript syntax checks pass.
-- Local PostgreSQL health, category and product smoke calls pass.
-- Local test accounts can be seeded idempotently and login:
-  - `customer@test.local`
-  - `seller@test.local`
-  - `admin@test.local`
-- Seed script refuses `NODE_ENV=production` and non-local database hosts.
-- Database connection startup no longer leaks the initial probe client.
-- COD customer API flow passes:
-  - cart add/update/remove
-  - address create
-  - COD checkout
-  - duplicate idempotency key
-  - order detail/history
-  - cancellation
-  - stock restoration
-  - order status history
-- Additive local migration `002_cod_idempotency.sql` creates a partial unique
-  index for `(user_id, payment_reference)` and is tracked locally.
-- Seller/admin API flow passes:
-  - customer/seller denied from admin overview
-  - seller 2D/3D creation starts pending
-  - admin moderation
-  - seller own-product edit
-  - cross-seller product edit denied
-  - seller suspend/reactivate
-  - category creation
-  - seller order processing through delivered
-  - seller payout request
-  - admin payout completion with settlement reference and date
-  - admin audit logs
-- Remaining customer features tested through APIs:
-  - wishlist add/move-to-cart
-  - verified-purchase review
-  - product report
-  - complaint/support report
-  - notifications
-- Product filtering audit: exact `category_id`, exact lowercase category slug,
-  search, sort and pagination calls returned PostgreSQL-backed data.
-- Signup was tested with a 10-second bounded Node fetch and returned 201.
-  No email/OTP sending code is used in signup.
-- Consolidated API suite passes:
-  `cd server; npm run test:api`
+- Frontend ESLint: `npm run lint -- --no-cache`.
+- Frontend production build: `npm run build`.
+- Backend JavaScript syntax check.
+- Local PostgreSQL health/categories/products smoke checks.
+- Consolidated API suite: `cd server; npm run test:api`.
+- Local test account seeding and login.
+- Customer cart/COD/order/duplicate/cancellation/stock/API flows.
+- Seller/admin/RBAC/ownership/API flows.
+- Wishlist move-to-cart, reviews, reports, complaints and notifications API.
+- Exact category ID/slug, search, sort and pagination API checks.
+- Signup bounded call: HTTP 201.
+- Fresh empty local database migration sequence:
+  `000_base_schema.sql`, `001_marketplace_foundation.sql`,
+  `002_cod_idempotency.sql`.
+- Desktop browser load of home/admin/seller/account/product routes.
+- 390px width check for account, admin, seller and product routes:
+  document width was 375px for viewport 390px.
+- Admin/account/product pages captured no console errors in tested reloads.
+- 3D viewer opened successfully for product 1 with no console errors; only
+  framework/WebGL warnings appeared.
+- Mobile 3D popup and image fallback implementation was updated.
 
-## IMPLEMENTED BUT NOT VERIFIED
+## FAIL
 
-- Frontend account/cart/check-out/order/seller/admin pages are present, but
-  browser/E2E and responsive console verification is not complete.
-- 3D viewer has no fully verified remote-model loading fallback/mobile
-  layout test.
-- Production/Vercel configuration was not changed or verified.
-- Persistent Cloudinary media was not verified.
-- Full returns/refunds and every advanced admin UI mutation are only partly
-  purpose-built in the frontend.
+- No confirmed failures remain for the migration sequence or consolidated API
+  suite.
+- Earlier admin 390px horizontal overflow was fixed by responsive navigation;
+  rechecked 375px document width at 390px viewport.
 
-## NOT IMPLEMENTED / BLOCKED
+## NOT TESTED
 
-- Live browser automation and screenshot/console validation.
-- Live persistent image/GLB uploads (Cloudinary is not configured locally).
-- Production deployment and hosted PostgreSQL verification.
-- Credential rotation and production environment replacement.
-- Real eSewa/Khalti, SMS OTP and live email providers.
-- Comprehensive UI polish for every page (loading/empty/error/no-dead-button
-  audit), and mobile 3D fallback validation.
-- Full fresh-database migration bootstrap review. The foundation migration
-  depends on pre-existing base schemas.
+- Every customer/seller/admin button and page in a browser.
+- Complete browser checkout and role mutation flows.
+- Invalid/failed remote 3D model fallback in a browser.
+- External/live Cloudinary image/GLB persistence.
+- Browser console on every route.
+- Production/Vercel/hosted database deployment.
+- Real eSewa/Khalti, SMS OTP and live email.
+- Credential rotation.
 
-## Files added/modified in this run
+## Remaining implementation/test work
 
-Notable files:
-- `server/scripts/seed-test-users.js`
-- `server/scripts/test-api-flow.js`
-- `server/scripts/test-seller-admin-flow.js`
-- `server/scripts/test-all-api.js`
-- `server/migrations/002_cod_idempotency.sql`
-- `server/config/db.js`
-- `server/controllers/sellerController.js`
-- `server/controllers/adminController.js`
-- `server/controllers/wishlistController.js`
-- `server/controllers/productController.js`
-- `server/routes/wishlistRoutes.js`
-- `server/package.json`
+- Browser-automate all role workflows and remaining buttons.
+- Add purpose-built loading/empty/error UI where raw JSON or incomplete states
+  are still shown.
+- Verify invalid 3D URL fallback to photos.
+- Verify persistent image/GLB uploads when Cloudinary credentials exist.
+- Verify every mobile page for horizontal/vertical overflow.
+- Verify production only with explicit approval and configured secrets.
 
-Context, hook, page and lint cleanup files from earlier continuation work
-remain in place.
+## Migration work
 
-## Test evidence
+An isolated fresh local database was created and the ordered migrations ran
+cleanly. The runner now bootstraps `schema_migrations` before checking it and
+runs 000/001/002 in order.
 
-Commands run successfully:
+The initial fresh-database attempt correctly failed because 001 assumed
+pre-existing base tables; 000 was added to bootstrap the base schema.
 
-- `cd client; npm run lint -- --no-cache`
-- `cd client; npm run build`
-- Backend syntax loop over `server/**/*.js`
-- `curl.exe --max-time 10 http://localhost:5000/api/health`
-- `cd server; npm run test:api`
-- exact category/slug/search/sort/pagination curl checks
-- upload config check (reports Cloudinary not configured)
+## External requirements
 
-The consolidated API suite output passed both
-`test-api-flow.js: PASS` and `test-seller-admin-flow.js: PASS`.
-
-## Local test credentials
-
-Test account emails are listed above. Passwords are test-only values used by
-the seed script/API test scripts. Do not reuse test passwords for production.
-
-## External requirements for the user
-
-To finish the skipped items, provide/configure:
-
-- Cloudinary: cloud name, API key, API secret, and allowed signed-upload
+- Cloudinary cloud name/API key/API secret and signed-upload configuration.
+- Live email provider credentials/from address, if required.
+- SMS OTP provider credentials/sender, if required.
+- Production approval, hosted database environment values and CORS/API
   configuration.
-- Live email: provider/API credentials and from address, if email
-  notifications are required.
-- SMS OTP: provider credentials and sender configuration, if real OTP
-  delivery is required.
-- Production: explicit approval, production environment variables, hosted
-  PostgreSQL/Neon connection details, CORS/API URLs and Vercel deployment
-  access.
-- Credential rotation: authorized rotation of previously exposed database
-  and JWT credentials; do not do this without the user performing/approving
-  secret replacement.
-- eSewa/Khalti: intentionally skipped; provide no credentials unless
-  explicitly requested later.
+- Authorized credential rotation for previously exposed DB/JWT secrets.
+- eSewa/Khalti credentials: skipped unless separately requested.
 
-## Acceptance matrix (Section 12 — actual evidence)
+## Files changed for this remaining-work pass
 
-- PostgreSQL connectivity: PASS — health API/database-backed categories and
-  products.
-- API responses: PASS for included local customer/seller/admin test scripts.
-- Authentication: PASS for test customer/seller/admin logins.
-- RBAC: PASS for customer/seller denial on admin overview and cross-seller
-  product edit denial.
-- Stock consistency: PASS for cart checkout/cancellation stock restoration.
-- Duplicate orders: PASS with matching idempotency key.
-- Frontend/backend integration: NOT TESTED in browser.
-- Responsive layouts: NOT TESTED.
-- ESLint: PASS.
-- Production build: PASS.
-- Persistent file uploads: NOT TESTED/BLOCKED — Cloudinary not configured.
-- Browser console errors: NOT TESTED.
-- Production deployment: NOT TESTED/BLOCKED — explicit approval and production
-  credentials required.
-- AI/BERT: excluded.
+- `server/migrations/000_base_schema.sql`
+- `server/migrations/001_marketplace_foundation.sql`
+- `server/migrations/002_cod_idempotency.sql`
+- `server/migrations/runMigrations.js`
+- `client/src/components/layout/Navbar.jsx`
+- `client/src/components/product/ImageGallery.jsx`
+- `client/src/components/3D/Phone.jsx`
+- `client/src/pages/SellerPortal.jsx`
+
+## Browser evidence
+
+- Home desktop: page loaded.
+- Admin desktop: page loaded with test admin login; no captured console errors.
+- Account desktop/mobile: loaded with test customer login; no captured console
+  errors; 375px document width at 390px viewport.
+- Seller desktop/mobile: approved seller portal loaded after profile-shape fix;
+  375px document width at 390px viewport.
+- Admin mobile: 375px document width at 390px viewport; no captured console
+  errors.
+- Product 1 desktop/mobile: loaded; 375px document width at 390px viewport;
+  no captured console errors.
+- Product 1 3D viewer opened; no console errors, only THREE/WebGL warnings.
+- Product 17 exposed empty-image-src console errors; ImageGallery was patched
+  to avoid empty `src` attributes and to use photo fallback/unavailable states.
 
 ## Exact next task
 
-1. Run the UI in a browser and complete a visual/console/responsive audit.
-2. Finish purpose-built loading/empty/error states and remove any dead UI
-   buttons.
-3. Verify 3D remote-model loading and photo fallback on desktop/mobile.
-4. Add browser E2E coverage with authenticated test fixtures.
-5. Complete remaining purpose-built admin/returns/payout UI and verify live
-   persistent media when credentials are supplied.
+Finish browser button/workflow automation and invalid-model fallback
+verification, then perform a final lint/build/API/migration rerun and update
+this status with final evidence.
