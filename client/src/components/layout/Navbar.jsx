@@ -9,10 +9,10 @@ import {
   X,
 } from "lucide-react";
 
-import { useAuth } from "../../context/AuthContext";
-import { useCart } from "../../context/CartContext";
-import { useWishlist } from "../../context/WishlistContext";
-import { useLanguage } from "../../context/LanguageContext";
+import { useAuth } from "../../hooks/useAuth";
+import { useCart } from "../../hooks/useCart";
+import { useWishlist } from "../../hooks/useWishlist";
+import { useLanguage } from "../../hooks/useLanguage";
 
 // Resolve product image assets for wishlist items.
 const wishlistAssetImages = import.meta.glob(
@@ -111,7 +111,7 @@ function Navbar() {
   const wishRef = useRef(null);
   const navigate = useNavigate();
 
-  const { user, logout, requireAuth } = useAuth();
+  const { user, seller, logout, requireAuth } = useAuth();
   const { pendingCount } = useCart();
   const { items: wishItems, remove: removeWish } = useWishlist();
 
@@ -189,10 +189,10 @@ function Navbar() {
 
   return (
     <nav className="bg-[#131921] text-white shadow-lg">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-3">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-3 md:flex-nowrap md:gap-4 md:px-6">
 
         {/* LEFT: Logo and language selector */}
-        <div className="flex shrink-0 items-center gap-5">
+        <div className="flex shrink-0 items-center gap-2 md:gap-5">
 
           {/* Logo */}
           <div
@@ -210,7 +210,7 @@ function Navbar() {
           </div>
 
           {/* Language dropdown */}
-          <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 sm:flex">
             <Languages
               size={24}
               className="shrink-0 text-white"
@@ -252,7 +252,7 @@ function Navbar() {
         {/* SEARCH */}
         <form
           onSubmit={handleSearch}
-          className="flex min-w-0 max-w-[550px] flex-1 overflow-hidden rounded-md bg-white"
+          className="order-3 flex min-w-0 basis-full overflow-hidden rounded-md bg-white md:order-none md:max-w-[550px] md:flex-1"
         >
           <input
             type="search"
@@ -275,7 +275,7 @@ function Navbar() {
         </form>
 
         {/* RIGHT: Wishlist, account and cart */}
-        <div className="flex shrink-0 items-center gap-6">
+        <div className="flex shrink-0 items-center gap-2 md:gap-6">
 
           {/* Wishlist */}
           <div className="relative" ref={wishRef}>
@@ -419,9 +419,23 @@ function Navbar() {
           {/* Sign In / Account */}
           {user ? (
             <div className="flex items-center gap-3">
-              <span className="whitespace-nowrap text-sm">
+              <button
+                type="button"
+                onClick={() => navigate("/account")}
+                className="whitespace-nowrap text-sm"
+              >
                 {t("hi")}, {user.name.split(" ")[0]}
-              </span>
+              </button>
+              {user.role === "admin" && (
+                <button type="button" onClick={() => navigate("/admin")} className="text-sm font-semibold">
+                  Admin
+                </button>
+              )}
+              {(user.role === "seller" || seller) && (
+                <button type="button" onClick={() => navigate("/seller")} className="text-sm font-semibold">
+                  Seller
+                </button>
+              )}
 
               <button
                 type="button"

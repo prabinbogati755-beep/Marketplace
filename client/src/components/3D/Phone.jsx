@@ -10,7 +10,11 @@ export default function Phone({
   setSelectedInfo,
   setPopupPosition,
 }) {
-  const modelPath = `/models/${model3d}`;
+  const modelPath = /^https?:\/\//i.test(model3d || "")
+    ? model3d
+    : model3d
+      ? `/models/${model3d}`
+      : "";
 
   const { scene } = useGLTF(modelPath);
 
@@ -79,7 +83,7 @@ export default function Phone({
         x: e.clientX + 20,
         y: e.clientY - 20,
       });
-    } catch (err) {
+    } catch {
       console.log("No info for", mesh.name);
       setSelectedInfo(null);
     }
