@@ -180,10 +180,28 @@ exports.listProducts = async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT p.*, c.name AS category,
-              (SELECT image_url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.display_order LIMIT 1) AS image
+              (SELECT image_url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.display_order LIMIT 1) AS image,
+              COALESCE(
+                (SELECT json_agg(pi.image_url ORDER BY pi.display_order)
+                 FROM product_images pi WHERE pi.product_id = p.id),
+                '[]'::json
+              ) AS images,
+              r.id AS request_3d_id,
+              r.status AS request_3d_status,
+              r.admin_note AS request_3d_admin_note,
+              r.requested_at AS request_3d_requested_at,
+              r.updated_at AS request_3d_updated_at,
+              r.published_at AS request_3d_published_at
        FROM products p
        LEFT JOIN categories c ON c.id = p.category_id
-       WHERE p.seller_id = $1
+       LEFT JOIN LATERAL (
+         SELECT id, status, admin_note, requested_at, updated_at, published_at
+         FROM product_3d_requests
+         WHERE product_id = p.id
+         ORDER BY requested_at DESC, id DESC
+         LIMIT 1
+       ) r ON TRUE
+       WHERE p.seller_id = $1 AND COALESCE(p.is_deleted, FALSE) = FALSE
        ORDER BY p.created_at DESC, p.id DESC;`,
       [req.seller.id]
     );
@@ -197,18 +215,19 @@ exports.listProducts = async (req, res) => {
 // POST /api/seller/products
 exports.createProduct = async (req, res) => {
   const name = String(req.body.name || "").trim();
-  const brand = String(req.body.brand || "").trim();
+  const brand = String(req.body.brand || req.seller.store_name || "BuyWise Seller").trim();
   const categoryId = Number(req.body.category_id);
   const price = Number(req.body.price);
-  const stock = Number(req.body.stock ?? 0);
+  const stock = req.body.stock !== undefined && req.body.stock !== "" ? Number(req.body.stock) : 10;
   const shortDescription = String(req.body.short_description || "").trim();
-  const description = String(req.body.description || "").trim();
-  const model3d = String(req.body.model_3d || "").trim() || null;
+  const description = String(req.body.description || shortDescription || "").trim();
+  const request3d = Boolean(req.body.request_3d);
+  const sellerNote = String(req.body.seller_note || "").trim() || null;
   const images = Array.isArray(req.body.images) ? req.body.images.map((u) => String(u).trim()).filter(Boolean).slice(0, 6) : [];
   const specs = Array.isArray(req.body.specifications) ? req.body.specifications : [];
 
-  if (name.length < 3 || brand.length < 2) {
-    return res.status(400).json({ message: "Product name and brand are required." });
+  if (name.length < 3) {
+    return res.status(400).json({ message: "Product name must be at least 3 characters." });
   }
   if (!Number.isInteger(categoryId) || categoryId <= 0) {
     return res.status(400).json({ message: "Valid category is required." });
@@ -220,10 +239,7 @@ exports.createProduct = async (req, res) => {
     return res.status(400).json({ message: "Stock must be 0 or greater." });
   }
   if (images.length === 0) {
-    return res.status(400).json({ message: "At least 1 product image URL is required (up to 6)." });
-  }
-  if (model3d && !model3d.toLowerCase().includes(".glb")) {
-    return res.status(400).json({ message: "3D model must be a valid .glb file URL." });
+    return res.status(400).json({ message: "At least 1 product image is required (up to 6)." });
   }
 
   const client = await pool.connect();
@@ -238,10 +254,10 @@ exports.createProduct = async (req, res) => {
 
     const inserted = await client.query(
       `INSERT INTO products
-         (name, brand, category_id, price, stock, short_description, description, model_3d, seller_id, status, is_active)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',TRUE)
+         (name, brand, category_id, price, stock, short_description, description, model_3d, seller_id, status, is_active, is_deleted)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,'pending',TRUE,FALSE)
        RETURNING *;`,
-      [name, brand, categoryId, price, stock, shortDescription, description, model3d, req.seller.id]
+      [name, brand, categoryId, price, stock, shortDescription, description, req.seller.id]
     );
     const productId = inserted.rows[0].id;
 
@@ -263,6 +279,17 @@ exports.createProduct = async (req, res) => {
       }
     }
 
+    let created3dRequest = null;
+    if (request3d) {
+      const reqRes = await client.query(
+        `INSERT INTO product_3d_requests (product_id, seller_id, status, seller_note)
+         VALUES ($1, $2, 'requested', $3)
+         RETURNING *;`,
+        [productId, req.seller.id, sellerNote]
+      );
+      created3dRequest = reqRes.rows[0];
+    }
+
     await client.query(
       `INSERT INTO inventory_movements (product_id, seller_id, change_amount, previous_stock, new_stock, reason, created_by)
        VALUES ($1, $2, $3, 0, $3, 'initial_listing', $4);`,
@@ -275,11 +302,16 @@ exports.createProduct = async (req, res) => {
       action: "product_created",
       entityType: "product",
       entityId: productId,
-      details: { name, price, stock },
+      details: { name, price, stock, request_3d: request3d },
     });
 
     await client.query("COMMIT");
-    res.status(201).json(inserted.rows[0]);
+    res.status(201).json({
+      ...inserted.rows[0],
+      images,
+      request_3d_id: created3dRequest?.id || null,
+      request_3d_status: created3dRequest?.status || null,
+    });
   } catch (err) {
     await client.query("ROLLBACK");
     console.error("Create product error:", err);
@@ -300,14 +332,18 @@ exports.updateProduct = async (req, res) => {
   try {
     await client.query("BEGIN");
     const existing = await client.query(
-      "SELECT * FROM products WHERE id = $1 AND seller_id = $2 FOR UPDATE;",
-      [productId, req.seller.id]
+      "SELECT * FROM products WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE;",
+      [productId]
     );
     if (existing.rows.length === 0) {
       await client.query("ROLLBACK");
       return res.status(404).json({ message: "Product not found." });
     }
     const cur = existing.rows[0];
+    if (cur.seller_id !== req.seller.id) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ message: "You do not own this product." });
+    }
 
     const name = req.body.name !== undefined ? String(req.body.name).trim() : cur.name;
     const brand = req.body.brand !== undefined ? String(req.body.brand).trim() : cur.brand;
@@ -316,7 +352,8 @@ exports.updateProduct = async (req, res) => {
     const stock = req.body.stock !== undefined ? Number(req.body.stock) : cur.stock;
     const shortDescription = req.body.short_description !== undefined ? String(req.body.short_description).trim() : cur.short_description;
     const description = req.body.description !== undefined ? String(req.body.description).trim() : cur.description;
-    const model3d = req.body.model_3d !== undefined ? (String(req.body.model_3d || "").trim() || null) : cur.model_3d;
+    // Sellers cannot attach or overwrite the final 3D model URL directly; only admins publish 3D models.
+    const model3d = cur.model_3d;
 
     if (!Number.isFinite(price) || price <= 0 || !Number.isInteger(stock) || stock < 0) {
       await client.query("ROLLBACK");
@@ -590,6 +627,143 @@ exports.requestPayout = async (req, res) => {
     res.status(201).json(created.rows[0]);
   } catch (err) {
     console.error("Request payout error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// DELETE /api/seller/products/:id
+exports.deleteProduct = async (req, res) => {
+  const productId = Number(req.params.id);
+  if (!Number.isInteger(productId) || productId <= 0) {
+    return res.status(400).json({ message: "Invalid product." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query(
+      "SELECT id, seller_id, name FROM products WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE;",
+      [productId]
+    );
+    if (existing.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Product not found." });
+    }
+    if (existing.rows[0].seller_id !== req.seller.id) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ message: "You do not own this product." });
+    }
+
+    const orderRef = await client.query(
+      "SELECT 1 FROM order_items WHERE product_id = $1 LIMIT 1;",
+      [productId]
+    );
+
+    // Always soft-delete if referenced by order_items to preserve historical order integrity
+    let mode = "deleted";
+    if (orderRef.rows.length > 0) {
+      await client.query(
+        `UPDATE products
+         SET is_deleted = TRUE, is_active = FALSE, deleted_at = NOW(), updated_at = NOW()
+         WHERE id = $1;`,
+        [productId]
+      );
+      await client.query("DELETE FROM cart_items WHERE product_id = $1;", [productId]);
+      mode = "archived";
+    } else {
+      await client.query("DELETE FROM cart_items WHERE product_id = $1;", [productId]);
+      await client.query("DELETE FROM wishlist WHERE product_id = $1;", [productId]);
+      await client.query("DELETE FROM products WHERE id = $1;", [productId]);
+    }
+
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: "seller",
+      action: mode === "archived" ? "product_archived" : "product_deleted",
+      entityType: "product",
+      entityId: productId,
+      details: { name: existing.rows[0].name, mode },
+    });
+
+    await client.query("COMMIT");
+    res.json({ message: mode === "archived" ? "Product archived (preserved in order history)." : "Product removed.", mode, id: productId });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Delete product error:", err);
+    res.status(500).json({ message: "Server Error" });
+  } finally {
+    client.release();
+  }
+};
+
+// POST /api/seller/products/:id/3d-request
+exports.request3dModel = async (req, res) => {
+  const productId = Number(req.params.id);
+  if (!Number.isInteger(productId) || productId <= 0) {
+    return res.status(400).json({ message: "Invalid product." });
+  }
+  const sellerNote = String(req.body?.seller_note || "").trim() || null;
+
+  try {
+    const prod = await pool.query(
+      "SELECT id, seller_id, name FROM products WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE;",
+      [productId]
+    );
+    if (prod.rows.length === 0) {
+      return res.status(404).json({ message: "Product not found." });
+    }
+    if (prod.rows[0].seller_id !== req.seller.id) {
+      return res.status(403).json({ message: "You do not own this product." });
+    }
+
+    const activeReq = await pool.query(
+      `SELECT id, status FROM product_3d_requests
+       WHERE product_id = $1 AND status IN ('requested', 'in_review', 'in_progress', 'ready')
+       LIMIT 1;`,
+      [productId]
+    );
+    if (activeReq.rows.length > 0) {
+      return res.status(409).json({ message: `A 3D request is already ${activeReq.rows[0].status}.` });
+    }
+
+    const inserted = await pool.query(
+      `INSERT INTO product_3d_requests (product_id, seller_id, status, seller_note)
+       VALUES ($1, $2, 'requested', $3)
+       RETURNING *;`,
+      [productId, req.seller.id, sellerNote]
+    );
+
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: "seller",
+      action: "3d_model_requested",
+      entityType: "product_3d_request",
+      entityId: inserted.rows[0].id,
+      details: { productId },
+    });
+
+    res.status(201).json(inserted.rows[0]);
+  } catch (err) {
+    console.error("Request 3D model error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/seller/3d-requests
+exports.list3dRequests = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT r.*, p.name AS product_name,
+              (SELECT image_url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.display_order LIMIT 1) AS product_image
+       FROM product_3d_requests r
+       JOIN products p ON p.id = r.product_id
+       WHERE r.seller_id = $1 AND COALESCE(p.is_deleted, FALSE) = FALSE
+       ORDER BY r.requested_at DESC, r.id DESC;`,
+      [req.seller.id]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("List seller 3D requests error:", err);
     res.status(500).json({ message: "Server Error" });
   }
 };

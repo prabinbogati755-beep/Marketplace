@@ -7,6 +7,7 @@ const migrations = [
   "000_base_schema.sql",
   "001_marketplace_foundation.sql",
   "002_cod_idempotency.sql",
+  "003_redesign_profiles_3d_requests.sql",
 ];
 
 async function run() {

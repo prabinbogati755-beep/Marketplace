@@ -17,8 +17,12 @@ function ProductDetails() {
   useEffect(() => {
     let active = true;
 
-    setProduct(null);
-    setError("");
+    Promise.resolve().then(() => {
+      if (active) {
+        setProduct(null);
+        setError("");
+      }
+    });
 
     axios
       .get(`/api/products/${id}`)

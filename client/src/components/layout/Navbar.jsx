@@ -6,6 +6,8 @@ import {
   ShoppingCart,
   Heart,
   Languages,
+  Store,
+  Headphones,
   X,
 } from "lucide-react";
 
@@ -13,6 +15,7 @@ import { useAuth } from "../../hooks/useAuth";
 import { useCart } from "../../hooks/useCart";
 import { useWishlist } from "../../hooks/useWishlist";
 import { useLanguage } from "../../hooks/useLanguage";
+import { useToast } from "../../hooks/useToast";
 
 // Resolve product image assets for wishlist items.
 const wishlistAssetImages = import.meta.glob(
@@ -107,13 +110,24 @@ function resolveWishlistImage(item, catalogProduct) {
 function Navbar() {
   const [searchText, setSearchText] = useState("");
   const [wishOpen, setWishOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [sellerModalOpen, setSellerModalOpen] = useState(false);
+  const [sellerForm, setSellerForm] = useState({
+    store_name: "",
+    store_description: "",
+    contact_email: "",
+    contact_phone: "",
+    business_address: "",
+  });
+  const [sellerSubmitting, setSellerSubmitting] = useState(false);
 
   const wishRef = useRef(null);
   const navigate = useNavigate();
 
-  const { user, seller, logout, requireAuth } = useAuth();
+  const { user, seller, token, logout, requireAuth } = useAuth();
   const { pendingCount } = useCart();
   const { items: wishItems, remove: removeWish } = useWishlist();
+  const { showToast } = useToast();
 
   const { language, setLanguage, t } = useLanguage();
 
@@ -249,10 +263,10 @@ function Navbar() {
           </div>
         </div>
 
-        {/* SEARCH */}
+        {/* SEARCH (compact) */}
         <form
           onSubmit={handleSearch}
-          className="order-3 flex min-w-0 basis-full overflow-hidden rounded-md bg-white md:order-none md:max-w-[550px] md:flex-1"
+          className="order-3 flex min-w-0 basis-full overflow-hidden rounded-md bg-white md:order-none md:max-w-[360px] lg:max-w-[420px] md:flex-1"
         >
           <input
             type="search"
@@ -261,21 +275,53 @@ function Navbar() {
               setSearchText(event.target.value)
             }
             placeholder={t("searchPlaceholder")}
-            className="min-w-0 flex-1 px-4 py-3 text-black outline-none"
+            className="min-w-0 flex-1 px-3 py-2 text-sm text-black outline-none"
             aria-label={t("search")}
           />
 
           <button
             type="submit"
             aria-label={t("search")}
-            className="bg-orange-400 px-5 transition hover:bg-orange-500"
+            className="bg-orange-400 px-3.5 transition hover:bg-orange-500"
           >
-            <Search className="text-black" />
+            <Search size={18} className="text-black" />
           </button>
         </form>
 
-        {/* RIGHT: Wishlist, account and cart */}
-        <div className="flex shrink-0 items-center gap-2 md:gap-6">
+        {/* RIGHT: Become Seller, Support, Wishlist, Account and Cart */}
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3 md:gap-4">
+          {/* Become Seller */}
+          <button
+            type="button"
+            onClick={() => {
+              if (user?.role === "seller" || seller?.status === "approved") {
+                navigate("/seller/products");
+                return;
+              }
+              requireAuth(() => {
+                setSellerForm((prev) => ({
+                  ...prev,
+                  contact_email: user?.email || prev.contact_email,
+                  contact_phone: user?.phone || prev.contact_phone,
+                }));
+                setSellerModalOpen(true);
+              }, t("sellerLoginMessage"));
+            }}
+            className="hidden items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/10 sm:inline-flex md:text-sm"
+          >
+            <Store size={16} className="text-orange-400" />
+            <span>{t("becomeSeller")}</span>
+          </button>
+
+          {/* Support */}
+          <button
+            type="button"
+            onClick={() => setSupportOpen(true)}
+            className="hidden items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/10 sm:inline-flex md:text-sm"
+          >
+            <Headphones size={16} className="text-orange-400" />
+            <span>{t("support")}</span>
+          </button>
 
           {/* Wishlist */}
           <div className="relative" ref={wishRef}>
@@ -418,21 +464,42 @@ function Navbar() {
 
           {/* Sign In / Account */}
           {user ? (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 md:gap-3">
               <button
                 type="button"
                 onClick={() => navigate("/account")}
-                className="whitespace-nowrap text-sm"
+                className="flex items-center gap-2 whitespace-nowrap rounded-full px-2 py-1 text-sm hover:bg-white/10"
               >
-                {t("hi")}, {user.name.split(" ")[0]}
+                {user.avatar_url ? (
+                  <img
+                    src={user.avatar_url}
+                    alt={user.name}
+                    className="h-7 w-7 rounded-full object-cover ring-1 ring-white/40"
+                  />
+                ) : (
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-400 text-xs font-bold text-black">
+                    {(user.name || "U").charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="hidden sm:inline">
+                  {t("hi")}, {user.name.split(" ")[0]}
+                </span>
               </button>
               {user.role === "admin" && (
-                <button type="button" onClick={() => navigate("/admin")} className="text-sm font-semibold">
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/dashboard")}
+                  className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-semibold hover:bg-white/20"
+                >
                   Admin
                 </button>
               )}
-              {(user.role === "seller" || seller) && (
-                <button type="button" onClick={() => navigate("/seller")} className="text-sm font-semibold">
+              {(user.role === "seller" || seller?.status === "approved") && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/seller/products")}
+                  className="rounded-md bg-white/10 px-2.5 py-1 text-xs font-semibold hover:bg-white/20"
+                >
                   Seller
                 </button>
               )}
@@ -440,7 +507,7 @@ function Navbar() {
               <button
                 type="button"
                 onClick={logout}
-                className="rounded-full bg-yellow-400 px-4 py-2 font-semibold text-black transition hover:bg-yellow-300"
+                className="rounded-full bg-yellow-400 px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-yellow-300 md:text-sm"
               >
                 {t("logout")}
               </button>
@@ -451,7 +518,7 @@ function Navbar() {
               onClick={() =>
                 requireAuth(null, t("loginGeneric"))
               }
-              className="rounded-full bg-yellow-400 px-5 py-2 font-semibold text-black transition hover:bg-yellow-300"
+              className="rounded-full bg-yellow-400 px-4 py-1.5 text-sm font-semibold text-black transition hover:bg-yellow-300"
             >
               {t("login")}
             </button>
@@ -469,7 +536,7 @@ function Navbar() {
               )
             }
           >
-            <ShoppingCart size={28} />
+            <ShoppingCart size={26} />
 
             {pendingCount > 0 && (
               <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white">
@@ -478,7 +545,181 @@ function Navbar() {
             )}
           </button>
         </div>
+
+        {/* Mobile quick links for Become Seller & Support */}
+        <div className="order-4 flex basis-full items-center justify-end gap-4 border-t border-white/10 pt-2 text-xs sm:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              if (user?.role === "seller" || seller?.status === "approved") {
+                navigate("/seller/products");
+                return;
+              }
+              requireAuth(() => setSellerModalOpen(true), t("sellerLoginMessage"));
+            }}
+            className="inline-flex items-center gap-1 text-slate-200 hover:text-orange-400"
+          >
+            <Store size={14} className="text-orange-400" />
+            <span>{t("becomeSeller")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSupportOpen(true)}
+            className="inline-flex items-center gap-1 text-slate-200 hover:text-orange-400"
+          >
+            <Headphones size={14} className="text-orange-400" />
+            <span>{t("support")}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Support Modal */}
+      {supportOpen && (
+        <div
+          className="fixed inset-0 z-[9500] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSupportOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-6 text-slate-900 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h2 className="text-lg font-bold">BuyWise Support</h2>
+              <button
+                type="button"
+                onClick={() => setSupportOpen(false)}
+                aria-label="Close support modal"
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-sm text-slate-600">
+              <p>Need help with an order, delivery, or seller listing? Reach our team anytime:</p>
+              <div className="rounded-lg bg-slate-50 p-3 text-slate-800">
+                <p><span className="font-semibold">Email:</span> support@buywise.local</p>
+                <p className="mt-1"><span className="font-semibold">Hours:</span> Sun–Fri, 9:00 AM – 6:00 PM</p>
+              </div>
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupportOpen(false);
+                    navigate("/cart");
+                  }}
+                  className="w-full rounded-lg bg-[#131921] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                >
+                  View My Orders & Cart
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Become Seller Modal */}
+      {sellerModalOpen && (
+        <div
+          className="fixed inset-0 z-[9500] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setSellerModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-6 text-slate-900 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h2 className="text-lg font-bold">Become a BuyWise Seller</h2>
+              <button
+                type="button"
+                onClick={() => setSellerModalOpen(false)}
+                aria-label="Close seller application modal"
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {seller?.status === "pending" ? (
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                Your seller application for <strong>{seller.store_name}</strong> is currently pending admin review.
+              </div>
+            ) : (
+              <form
+                className="mt-4 space-y-3"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setSellerSubmitting(true);
+                  try {
+                    const res = await fetch("/api/seller/apply", {
+                      method: "POST",
+                      headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                      },
+                      body: JSON.stringify(sellerForm),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(data.message || "Application failed.");
+                    showToast("Seller application submitted for review.", "success");
+                    setSellerModalOpen(false);
+                  } catch (err) {
+                    showToast(err.message, "error");
+                  } finally {
+                    setSellerSubmitting(false);
+                  }
+                }}
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600">Store name</label>
+                  <input
+                    required
+                    value={sellerForm.store_name}
+                    onChange={(e) => setSellerForm({ ...sellerForm, store_name: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    placeholder="e.g. Kathmandu Tech Hub"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600">Contact email</label>
+                  <input
+                    type="email"
+                    required
+                    value={sellerForm.contact_email}
+                    onChange={(e) => setSellerForm({ ...sellerForm, contact_email: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600">Contact phone</label>
+                  <input
+                    required
+                    value={sellerForm.contact_phone}
+                    onChange={(e) => setSellerForm({ ...sellerForm, contact_phone: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    placeholder="98XXXXXXXX"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600">Business address</label>
+                  <input
+                    required
+                    value={sellerForm.business_address}
+                    onChange={(e) => setSellerForm({ ...sellerForm, business_address: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    placeholder="City, Street"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={sellerSubmitting}
+                  className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {sellerSubmitting ? "Submitting..." : "Submit Application"}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

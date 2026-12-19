@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useAuth } from "../context/AuthContext";
-import { useLanguage } from "../context/LanguageContext";
+import { useAuth } from "../hooks/useAuth";
+import { useLanguage } from "../hooks/useLanguage";
 import "./AuthPage.css";
 
 export default function AuthPage({ onSuccess, embedded = false, message = "" }) {
@@ -26,7 +26,7 @@ export default function AuthPage({ onSuccess, embedded = false, message = "" }) 
   useEffect(() => {
     const u = username.trim();
     if (!isSignup || !u) {
-      setUsernameInfo(null);
+      Promise.resolve().then(() => setUsernameInfo(null));
       return;
     }
     let cancelled = false;
@@ -42,7 +42,7 @@ export default function AuthPage({ onSuccess, embedded = false, message = "" }) 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [username, isSignup]);
+  }, [username, isSignup, checkUsername]);
 
   function switchMode() {
     setMode(isSignup ? "login" : "signup");
@@ -69,22 +69,23 @@ export default function AuthPage({ onSuccess, embedded = false, message = "" }) 
 
     setSubmitting(true);
     try {
+      let loggedUser = null;
       if (!isPhone) {
         // the username is also used as the display name
-        if (isSignup) await signup(username, username, email, password);
-        else await login(email, password);
-        if (onSuccess) onSuccess();
+        if (isSignup) loggedUser = await signup(username, username, email, password);
+        else loggedUser = await login(email, password);
+        if (onSuccess) onSuccess(loggedUser);
       } else if (!otpSent) {
         await sendOtp(phone, isSignup ? username : undefined);
         setOtpSent(true);
       } else {
-        await verifyOtp(
+        loggedUser = await verifyOtp(
           phone,
           code,
           isSignup ? username : undefined,
           isSignup ? username : undefined
         );
-        if (onSuccess) onSuccess();
+        if (onSuccess) onSuccess(loggedUser);
       }
     } catch (err) {
       setError(err.message);

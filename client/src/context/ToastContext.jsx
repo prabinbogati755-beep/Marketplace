@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useState } from "react";
+import { useCallback, useState } from "react";
 import { CheckCircle2, XCircle, Info, X } from "lucide-react";
-
-const ToastContext = createContext(null);
+import { ToastContext } from "./ToastContextInstance";
 
 const STYLES = {
   success: {
@@ -89,8 +88,4 @@ export function ToastProvider({ children }) {
       </div>
     </ToastContext.Provider>
   );
-}
-
-export function useToast() {
-  return useContext(ToastContext);
 }

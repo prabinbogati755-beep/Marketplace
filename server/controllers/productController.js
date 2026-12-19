@@ -22,7 +22,7 @@ exports.list = async (req, res) => {
     const sortKey = SORT_MAP[req.query.sort] ? req.query.sort : "default";
 
     const values = [];
-    const where = ["p.status = 'approved'", "p.is_active = TRUE", "c.is_active = TRUE"];
+    const where = ["p.status = 'approved'", "p.is_active = TRUE", "COALESCE(p.is_deleted, FALSE) = FALSE", "c.is_active = TRUE"];
 
     if (search) {
       const terms = search.split(/\s+/).filter(Boolean).slice(0, 8);
@@ -176,6 +176,7 @@ exports.byCategory = async (req, res) => {
       WHERE ${matchClause}
         AND p.status = 'approved'
         AND p.is_active = TRUE
+        AND COALESCE(p.is_deleted, FALSE) = FALSE
         AND c.is_active = TRUE
       ORDER BY p.id;`,
       [param]
@@ -221,7 +222,7 @@ exports.detail = async (req, res) => {
       FROM products p
       JOIN categories c ON p.category_id = c.id
       LEFT JOIN sellers s ON p.seller_id = s.id
-      WHERE p.id = $1;`,
+      WHERE p.id = $1 AND COALESCE(p.is_deleted, FALSE) = FALSE;`,
       [id]
     );
 

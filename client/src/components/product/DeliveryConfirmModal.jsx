@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { MapPin, X } from "lucide-react";
 
-import { useAuth } from "../../context/AuthContext";
-import { useLanguage } from "../../context/LanguageContext";
+import { useAuth } from "../../hooks/useAuth";
+import { useLanguage } from "../../hooks/useLanguage";
 
 const API = "/api/addresses";
 

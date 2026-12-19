@@ -1,5 +1,6 @@
 const pool = require("../config/db");
 const { logAudit, createNotification } = require("../utils/logger");
+const { sendNotificationEmail } = require("../utils/mailer");
 
 // GET /api/admin/overview
 exports.overview = async (req, res) => {
@@ -36,21 +37,72 @@ exports.overview = async (req, res) => {
 exports.listUsers = async (req, res) => {
   try {
     const search = String(req.query.search || "").trim();
+    const role = String(req.query.role || "").trim().toLowerCase();
     const params = [];
-    let where = "";
+    const where = [];
     if (search) {
       params.push(`%${search}%`);
-      where = "WHERE name ILIKE $1 OR username ILIKE $1 OR COALESCE(email,'') ILIKE $1 OR COALESCE(phone,'') ILIKE $1";
+      where.push(`(name ILIKE $${params.length} OR username ILIKE $${params.length} OR COALESCE(email,'') ILIKE $${params.length} OR COALESCE(phone,'') ILIKE $${params.length})`);
     }
+    if (role && ["customer", "seller", "admin"].includes(role)) {
+      params.push(role);
+      where.push(`role = $${params.length}`);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+    if (req.query.paginated === "1") {
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 15));
+      const offset = (page - 1) * limit;
+      const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM users ${whereSql};`, params);
+      const listRes = await pool.query(
+        `SELECT id, name, username, email, phone, avatar_url, role, status, created_at
+         FROM users ${whereSql}
+         ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2};`,
+        [...params, limit, offset]
+      );
+      return res.json({
+        users: listRes.rows,
+        total: countRes.rows[0].total,
+        page,
+        limit,
+      });
+    }
+
     const { rows } = await pool.query(
-      `SELECT id, name, username, email, phone, role, status, created_at
-       FROM users ${where}
+      `SELECT id, name, username, email, phone, avatar_url, role, status, created_at
+       FROM users ${whereSql}
        ORDER BY created_at DESC LIMIT 200;`,
       params
     );
     res.json(rows);
   } catch (err) {
     console.error("Admin list users error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/users/:id
+exports.getUserById = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Invalid user ID." });
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT u.id, u.name, u.username, u.email, u.phone, u.avatar_url, u.role, u.status, u.created_at, u.updated_at,
+              s.id AS seller_id, s.store_name, s.status AS seller_status
+       FROM users u
+       LEFT JOIN sellers s ON s.user_id = u.id
+       WHERE u.id = $1;`,
+      [id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "User not found." });
+    }
+    res.json(rows[0]);
+  } catch (err) {
+    console.error("Admin get user error:", err);
     res.status(500).json({ message: "Server Error" });
   }
 };
@@ -218,18 +270,19 @@ exports.listProducts = async (req, res) => {
   try {
     const status = String(req.query.status || "").trim();
     const params = [];
-    let where = "";
+    const where = ["COALESCE(p.is_deleted, FALSE) = FALSE"];
     if (status) {
       params.push(status);
-      where = "WHERE p.status = $1";
+      where.push(`p.status = $${params.length}`);
     }
+    const whereSql = `WHERE ${where.join(" AND ")}`;
     const { rows } = await pool.query(
       `SELECT p.*, c.name AS category, s.store_name AS seller_name,
               (SELECT image_url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.display_order LIMIT 1) AS image
        FROM products p
        LEFT JOIN categories c ON c.id = p.category_id
        LEFT JOIN sellers s ON s.id = p.seller_id
-       ${where}
+       ${whereSql}
        ORDER BY p.created_at DESC, p.id DESC;`,
       params
     );
@@ -821,15 +874,35 @@ exports.exportOrdersCsv = async (req, res) => {
 
 exports.exportUsersCsv = async (req, res) => {
   try {
+    const search = String(req.query.search || "").trim();
+    const role = String(req.query.role || "").trim().toLowerCase();
+    const params = [];
+    const where = [];
+    if (search) {
+      params.push(`%${search}%`);
+      where.push(`(name ILIKE $${params.length} OR username ILIKE $${params.length} OR COALESCE(email,'') ILIKE $${params.length} OR COALESCE(phone,'') ILIKE $${params.length})`);
+    }
+    if (role && ["customer", "seller", "admin"].includes(role)) {
+      params.push(role);
+      where.push(`role = $${params.length}`);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
     const { rows } = await pool.query(
-      `SELECT id, name, username, email, role, status, created_at
-       FROM users ORDER BY created_at DESC;`
+      `SELECT id, name, email, phone, role, avatar_url, created_at
+       FROM users ${whereSql}
+       ORDER BY created_at DESC;`,
+      params
     );
-    sendCsv(res, "users.csv", [
-      { key: "id", label: "ID" }, { key: "name", label: "Name" },
-      { key: "username", label: "Username" }, { key: "email", label: "Email" },
-      { key: "role", label: "Role" }, { key: "status", label: "Status" },
-      { key: "created_at", label: "Created" },
+    const dateTag = new Date().toISOString().slice(0, 10);
+    sendCsv(res, `buywise-users-${dateTag}.csv`, [
+      { key: "id", label: "user_id" },
+      { key: "name", label: "name" },
+      { key: "email", label: "email" },
+      { key: "phone", label: "phone" },
+      { key: "role", label: "role" },
+      { key: "avatar_url", label: "avatar_url" },
+      { key: "created_at", label: "created_at" },
     ], rows);
   } catch (err) {
     console.error("Export users CSV error:", err);
@@ -939,5 +1012,172 @@ exports.exportSalesCsv = async (req, res) => {
   } catch (err) {
     console.error("Export sales CSV error:", err);
     res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/admin/3d-requests
+exports.list3dRequests = async (req, res) => {
+  try {
+    const status = String(req.query.status || "").trim().toLowerCase();
+    const search = String(req.query.search || "").trim();
+    const params = [];
+    const where = ["COALESCE(p.is_deleted, FALSE) = FALSE"];
+
+    if (status && ["requested", "in_review", "in_progress", "ready", "declined"].includes(status)) {
+      params.push(status);
+      where.push(`r.status = $${params.length}`);
+    }
+    if (search) {
+      params.push(`%${search}%`);
+      where.push(`(p.name ILIKE $${params.length} OR s.store_name ILIKE $${params.length} OR u.name ILIKE $${params.length} OR COALESCE(u.email,'') ILIKE $${params.length})`);
+    }
+
+    const { rows } = await pool.query(
+      `SELECT r.*,
+              p.name AS product_name,
+              p.status AS product_status,
+              p.model_3d AS product_model_3d,
+              c.name AS category_name,
+              s.store_name AS seller_name,
+              u.id AS seller_user_id,
+              u.name AS seller_user_name,
+              u.email AS seller_email,
+              rev.name AS reviewed_by_name,
+              COALESCE(
+                (SELECT json_agg(pi.image_url ORDER BY pi.display_order)
+                 FROM product_images pi WHERE pi.product_id = p.id),
+                '[]'::json
+              ) AS product_images
+       FROM product_3d_requests r
+       JOIN products p ON p.id = r.product_id
+       LEFT JOIN categories c ON c.id = p.category_id
+       JOIN sellers s ON s.id = r.seller_id
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN users rev ON rev.id = r.reviewed_by
+       WHERE ${where.join(" AND ")}
+       ORDER BY r.requested_at DESC, r.id DESC;`,
+      params
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Admin list 3D requests error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// PATCH /api/admin/3d-requests/:id
+exports.update3dRequest = async (req, res) => {
+  const id = Number(req.params.id);
+  const nextStatus = String(req.body.status || "").trim().toLowerCase();
+  const adminNote = req.body.admin_note !== undefined ? String(req.body.admin_note || "").trim() : undefined;
+  const modelUrl = req.body.model_url !== undefined ? String(req.body.model_url || "").trim() : undefined;
+  const modelObjectKey = req.body.model_object_key !== undefined ? String(req.body.model_object_key || "").trim() : undefined;
+
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Invalid 3D request ID." });
+  }
+  const ALLOWED = new Set(["requested", "in_review", "in_progress", "ready", "declined"]);
+  if (!ALLOWED.has(nextStatus)) {
+    return res.status(400).json({ message: "Invalid 3D request status." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const existing = await client.query(
+      `SELECT r.*, p.name AS product_name, s.user_id AS seller_user_id, u.email AS seller_email, u.name AS seller_name
+       FROM product_3d_requests r
+       JOIN products p ON p.id = r.product_id
+       JOIN sellers s ON s.id = r.seller_id
+       JOIN users u ON u.id = s.user_id
+       WHERE r.id = $1 FOR UPDATE OF r;`,
+      [id]
+    );
+    if (existing.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "3D request not found." });
+    }
+    const cur = existing.rows[0];
+    const effectiveModelUrl = modelUrl !== undefined ? (modelUrl || null) : cur.model_url;
+    const effectiveObjectKey = modelObjectKey !== undefined ? (modelObjectKey || null) : cur.model_object_key;
+    const effectiveAdminNote = adminNote !== undefined ? (adminNote || null) : cur.admin_note;
+
+    if (nextStatus === "ready" && !effectiveModelUrl) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ message: "Attach a completed .glb 3D model before marking Ready." });
+    }
+    if (nextStatus === "declined" && !effectiveAdminNote) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ message: "Please provide a reason/note when declining a 3D request." });
+    }
+
+    const updated = await client.query(
+      `UPDATE product_3d_requests
+       SET status = $1::varchar,
+           admin_note = $2,
+           model_url = $3,
+           model_object_key = $4,
+           reviewed_by = $5,
+           updated_at = NOW(),
+           completed_at = CASE WHEN $1::text = 'ready' THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
+           published_at = CASE WHEN $1::text = 'ready' THEN NOW() ELSE NULL END
+       WHERE id = $6
+       RETURNING *;`,
+      [nextStatus, effectiveAdminNote, effectiveModelUrl, effectiveObjectKey, req.userId, id]
+    );
+
+    if (nextStatus === "ready") {
+      await client.query(
+        "UPDATE products SET model_3d = $1, updated_at = NOW() WHERE id = $2;",
+        [effectiveModelUrl, cur.product_id]
+      );
+    } else if (cur.status === "ready" && nextStatus !== "ready") {
+      await client.query(
+        "UPDATE products SET model_3d = NULL, updated_at = NOW() WHERE id = $1;",
+        [cur.product_id]
+      );
+    }
+
+    const statusLabel = nextStatus.replace(/_/g, " ");
+    await createNotification(client, {
+      userId: cur.seller_user_id,
+      title: `3D Model Request: ${statusLabel}`,
+      message:
+        nextStatus === "ready"
+          ? `Your 3D model for "${cur.product_name}" is ready and published on the storefront.`
+          : `Your 3D model request for "${cur.product_name}" is now ${statusLabel}.${effectiveAdminNote ? ` Note: ${effectiveAdminNote}` : ""}`,
+      type: "3d_request",
+      link: "/seller/products",
+    });
+
+    await logAudit(client, {
+      adminId: req.userId,
+      action: `3d_request_${nextStatus}`,
+      targetType: "product_3d_request",
+      targetId: id,
+      reason: effectiveAdminNote,
+    });
+
+    await client.query("COMMIT");
+
+    const emailResult = await sendNotificationEmail({
+      to: cur.seller_email,
+      subject: `BuyWise 3D Model Request Update: ${cur.product_name} (${statusLabel})`,
+      text:
+        nextStatus === "ready"
+          ? `Hello ${cur.seller_name},\n\nYour 3D model for "${cur.product_name}" is now Ready and published on BuyWise.`
+          : `Hello ${cur.seller_name},\n\nYour 3D model request for "${cur.product_name}" has been updated to: ${statusLabel}.`,
+    });
+
+    res.json({
+      ...updated.rows[0],
+      email_notification: emailResult,
+    });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Admin update 3D request error:", err);
+    res.status(500).json({ message: "Server Error" });
+  } finally {
+    client.release();
   }
 };

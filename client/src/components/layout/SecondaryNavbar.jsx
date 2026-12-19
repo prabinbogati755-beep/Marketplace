@@ -6,8 +6,8 @@ import {
   Headphones,
 } from "lucide-react";
 
-import { useAuth } from "../../context/AuthContext";
-import { useLanguage } from "../../context/LanguageContext";
+import { useAuth } from "../../hooks/useAuth";
+import { useLanguage } from "../../hooks/useLanguage";
 
 function SecondaryNavbar() {
   const { requireAuth } = useAuth();
