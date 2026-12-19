@@ -208,6 +208,38 @@ async function main() {
   } else {
     console.log("admin payout completed status=no_requested_payout");
   }
+
+  result = await customer(`/api/wishlist/${product2dId}`, { method: "POST" });
+  console.log(`wishlist add status=${result.status}`);
+  result = await customer(`/api/wishlist/${product2dId}/move-to-cart`, { method: "POST" });
+  console.log(`wishlist move cart status=${result.status}`);
+
+  result = await customer(`/api/reviews/product/${product2dId}`, {
+    method: "POST",
+    body: JSON.stringify({ rating: 5, review_text: "Verified local test review." }),
+  });
+  console.log(`verified review status=${result.status}`);
+
+  result = await customer("/api/reports", {
+    method: "POST",
+    body: JSON.stringify({
+      target_type: "product",
+      target_id: product2dId,
+      reason: "Local product report test",
+    }),
+  });
+  console.log(`product report status=${result.status}`);
+  result = await customer("/api/reports", {
+    method: "POST",
+    body: JSON.stringify({
+      target_type: "complaint",
+      reason: "Local support complaint test",
+      description: "Local support flow",
+    }),
+  });
+  console.log(`complaint status=${result.status}`);
+  result = await customer("/api/notifications");
+  console.log(`notifications status=${result.status}`);
 }
 
 main().catch((err) => {

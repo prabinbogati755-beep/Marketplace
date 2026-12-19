@@ -38,6 +38,18 @@ async function authRequest(path, token, options = {}) {
 }
 
 async function main() {
+  const stamp = Date.now();
+  const signup = await request("/api/auth/signup", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Signup Flow Test",
+      username: `signup${stamp}`,
+      email: `signup${stamp}@test.local`,
+      password: "SignupTest!123",
+    }),
+  });
+  console.log(`signup status=${signup.status}`);
+
   const customerToken = await login("customer@test.local", "CustomerTest!123");
   let result = await authRequest("/api/addresses", customerToken, {
     method: "POST",
