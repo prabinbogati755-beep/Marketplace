@@ -3,6 +3,43 @@
 Last updated: 2026-12-19
 Branch: `finish-buywise`
 
+## Design-only pass
+
+The seller and admin portals were redesigned using the existing customer
+navbar, colors, sizing and Lucide icon set. No API, database, authentication
+or business-logic files were changed in this pass.
+
+Redesigned:
+- Seller Center shell: sidebar, active navigation, mobile hamburger.
+- Seller Overview.
+- Seller Products and add-product form.
+- Seller Orders.
+- Seller Inventory.
+- Seller Payouts.
+- Seller application/pending states.
+- Admin shell: sidebar, active navigation, mobile hamburger.
+- Admin Overview and recent activity.
+- Admin Customers.
+- Admin Sellers.
+- Admin Products.
+- Admin Orders.
+- Admin Returns.
+- Admin Reports.
+- Admin Reviews.
+- Admin Settings.
+- Admin Payouts.
+- Admin Audit logs.
+
+The portals use real returned records, sortable/searchable/paginated tables,
+status badges, loading skeletons, plain empty/error states, and
+confirmation dialogs for destructive seller/product actions. Customer pages
+were not changed in this pass.
+
+Skipped by design scope:
+- No additional customer, auth or API redesign.
+- No Cloudinary/live media UI where credentials are unavailable.
+- No production deployment UI.
+
 ## Summary
 
 BuyWise has substantial implemented customer, seller and admin/API flows and
