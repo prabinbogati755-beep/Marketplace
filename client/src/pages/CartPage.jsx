@@ -1,199 +1,90 @@
 import { useState } from "react";
-import { ShoppingCart, ShoppingBag } from "lucide-react";
+import { Minus, Plus, ShoppingBag, ShoppingCart, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { useAuth } from "../context/AuthContext";
-import { useCart } from "../context/CartContext";
-import { useToast } from "../context/ToastContext";
-import { useLanguage } from "../context/LanguageContext";
+import { useAuth } from "../hooks/useAuth";
+import { useCart } from "../hooks/useCart";
+import { useToast } from "../hooks/useToast";
+import { useLanguage } from "../hooks/useLanguage";
 
-const money = (n) =>
-  `Rs. ${Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+const productImageFiles = import.meta.glob(
+  "../assets/products/**/*.{png,jpg,jpeg,webp,avif}",
+  { eager: true, query: "?url", import: "default" }
+);
 
-const STAMP = {
-  pending: { key: "inCart", cls: "border-amber-500 text-amber-600" },
-  confirmed: { key: "confirmed", cls: "border-emerald-600 text-emerald-700" },
-  cancelled: { key: "cancelled", cls: "border-red-500 text-red-600" },
-};
+const money = (value) =>
+  `Rs. ${Number(value || 0).toLocaleString("en-US", {
+    maximumFractionDigits: 2,
+  })}`;
 
-// torn paper edge at the bottom of every receipt
-const ZIGZAG = {
-  height: 10,
-  backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10' viewBox='0 0 20 10'%3E%3Cpath d='M0 0h20l-10 10z' fill='%23fffefb'/%3E%3C/svg%3E")`,
-  backgroundRepeat: "repeat-x",
-  backgroundSize: "20px 10px",
-};
+function cartImage(item) {
+  if (/^https?:\/\//i.test(item.image || "")) return item.image;
 
-function Divider() {
-  return <div className="my-3 border-t border-dashed border-slate-300" />;
-}
+  const folder = String(item.image_folder || "").trim();
+  const filename = String(item.image || "").trim();
+  if (!folder || !filename) return "";
 
-function Receipt({ order, number, children }) {
-  const { t } = useLanguage();
-  const stamp = STAMP[order.status] || STAMP.pending;
-  const cancelled = order.status === "cancelled";
-  const inCart = order.status === "pending";
-  const itemCount = order.items.reduce((sum, i) => sum + Number(i.quantity), 0);
-
-  return (
-    <div
-      className={`drop-shadow-[0_12px_14px_rgba(15,23,42,0.18)] ${
-        cancelled ? "opacity-75" : ""
-      }`}
-    >
-      <article className="rounded-t-lg bg-[#fffefb] px-5 pb-5 pt-6 font-mono text-[13px] text-slate-800">
-        {/* store header */}
-        <div className="text-center">
-          <p className="text-lg font-bold tracking-wide">BUYWISE</p>
-          <p className="text-xs text-slate-500">{t("orderReceipt")}</p>
-        </div>
-
-        <Divider />
-
-        {/* order info + status stamp */}
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="font-bold">{t("orderNumber", { id: number })}</p>
-            <p className="text-xs text-slate-500">
-              {new Date(order.created_at).toLocaleString()}
-            </p>
-          </div>
-          <span
-            className={`-rotate-6 rounded border-2 px-2 py-0.5 text-xs font-bold ${stamp.cls}`}
-          >
-            {t(stamp.key)}
-          </span>
-        </div>
-
-        <Divider />
-
-        {/* items */}
-        <ul className="space-y-2.5">
-          {order.items.map((item, i) => (
-            <li key={i}>
-              <p className="font-semibold leading-snug">{item.product_name}</p>
-              <div className="flex justify-between text-slate-500">
-                <span>
-                  {item.quantity} × {money(item.unit_price)}
-                </span>
-                <span className="font-semibold text-slate-800">
-                  {money(item.line_total)}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-
-        <Divider />
-
-        {/* total */}
-        <div className="flex justify-between text-xs text-slate-500">
-          <span>{t("itemsLabel")}</span>
-          <span>{itemCount}</span>
-        </div>
-        <div className="mt-1 flex items-baseline justify-between">
-          <span className="text-base font-bold uppercase">{t("total")}</span>
-          <span className="text-lg font-extrabold">{money(order.total)}</span>
-        </div>
-
-        <Divider />
-
-        {/* delivery */}
-        <div className="text-xs">
-          <p className="font-bold">{t("deliverTo")}</p>
-          <p className="mt-0.5 break-words text-slate-600">
-            {order.ship_receiver_name}
-            <br />
-            {order.ship_phone}
-            <br />
-            {order.ship_address}
-            {order.ship_landmark ? ` (${order.ship_landmark})` : ""}
-          </p>
-        </div>
-
-        {!cancelled && (
-          <>
-            <Divider />
-            <p className="text-xs text-slate-600">
-              {inCart
-                ? t("paymentPending")
-                : t("paymentCod", {
-                    status: t(`status_${order.payment_status}`),
-                  })}
-            </p>
-          </>
-        )}
-
-        {/* actions */}
-        {children && (
-          <div className="mt-4 flex flex-wrap justify-end gap-2 font-sans">
-            {children}
-          </div>
-        )}
-      </article>
-      <div style={ZIGZAG} />
-    </div>
-  );
+  const category = String(item.category || "").trim().toLowerCase();
+  const possibleSuffixes = [
+    `../assets/products/${category}/${folder}/${filename}`.toLowerCase(),
+    `../assets/products/${folder}/${filename}`.toLowerCase(),
+  ];
+  const match = Object.entries(productImageFiles).find(([path]) => {
+    const normalized = path.toLowerCase();
+    return possibleSuffixes.some((suffix) => normalized.endsWith(suffix));
+  });
+  return match?.[1] || "";
 }
 
 export default function CartPage() {
   const { user, loading: authLoading, requireAuth } = useAuth();
-  const { orders, loading, updateOrder } = useCart();
+  const {
+    cart,
+    orders,
+    loading,
+    error,
+    refresh,
+    updateItem,
+    removeItem,
+    clearCart,
+  } = useCart();
   const toast = useToast();
-  const navigate = useNavigate();
   const { t } = useLanguage();
-
+  const navigate = useNavigate();
   const [busyId, setBusyId] = useState(null);
-  const [confirmCancelId, setConfirmCancelId] = useState(null);
+  const [clearing, setClearing] = useState(false);
 
-  async function run(order, action) {
-    setBusyId(order.id);
+  async function changeQuantity(item, quantity) {
+    setBusyId(item.product_id);
     try {
-      await updateOrder(order.id, action);
-      if (action === "checkout") {
-        toast(t("orderConfirmedToast", { id: order.id }), "success");
-      } else {
-        toast(t("orderCancelledToast", { id: order.id }), "info");
-      }
+      await updateItem(item.product_id, quantity);
     } catch (err) {
-      toast(t(err.message), "error");
+      toast(err.message || "Could not update the cart.", "error");
     } finally {
       setBusyId(null);
-      setConfirmCancelId(null);
     }
   }
 
-  function renderCancel(order) {
-    if (confirmCancelId === order.id) {
-      return (
-        <>
-          <button
-            type="button"
-            disabled={busyId === order.id}
-            onClick={() => run(order, "cancel")}
-            className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700 active:scale-[0.97] disabled:opacity-60"
-          >
-            {t("yesCancel")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirmCancelId(null)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 active:scale-[0.97]"
-          >
-            {t("keep")}
-          </button>
-        </>
-      );
+  async function remove(productId) {
+    setBusyId(productId);
+    try {
+      await removeItem(productId);
+    } catch (err) {
+      toast(err.message || "Could not remove the item.", "error");
+    } finally {
+      setBusyId(null);
     }
-    return (
-      <button
-        type="button"
-        onClick={() => setConfirmCancelId(order.id)}
-        className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:border-red-300 hover:bg-red-50 active:scale-[0.97]"
-      >
-        {t("cancelOrder")}
-      </button>
-    );
+  }
+
+  async function clear() {
+    setClearing(true);
+    try {
+      await clearCart();
+    } catch (err) {
+      toast(err.message || "Could not clear the cart.", "error");
+    } finally {
+      setClearing(false);
+    }
   }
 
   if (authLoading) {
@@ -221,85 +112,172 @@ export default function CartPage() {
     );
   }
 
-  // each customer's own count: their first order is #1, second is #2, ...
-  const numberOf = new Map(
-    [...orders]
-      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
-      .map((o, i) => [o.id, i + 1])
-  );
-
-  const cart = orders.filter((o) => o.status === "pending");
-  const history = orders.filter((o) => o.status !== "pending");
-
-  const gridCls = "grid items-start gap-8 sm:grid-cols-2 lg:grid-cols-3";
-
   return (
     <main className="min-h-screen bg-[#EAEDED] py-8">
-      <div className="mx-auto w-full max-w-6xl space-y-12 px-4">
-        <section>
-          <div className="mb-5 flex items-baseline justify-between">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              {t("yourCart")}
-            </h1>
-            {cart.length > 0 && (
-              <span className="text-sm text-slate-500">
-                {cart.length === 1
-                  ? t("ordersWaitingOne")
-                  : t("ordersWaitingMany", { count: cart.length })}
-              </span>
-            )}
-          </div>
-
-          {loading && orders.length === 0 ? (
-            <div className={gridCls}>
-              {[0, 1, 2].map((n) => (
-                <div key={n} className="h-96 animate-pulse rounded-lg bg-white/70" />
-              ))}
-            </div>
-          ) : cart.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-              <ShoppingBag size={40} className="mx-auto text-slate-300" />
-              <h3 className="mt-3 font-semibold text-slate-900">
-                {t("cartEmptyTitle")}
-              </h3>
-              <p className="mx-auto mb-5 mt-1 max-w-sm text-sm text-slate-500">
-                {t("cartEmptyHint")}
-              </p>
-              <Link
-                to="/home"
-                className="inline-block rounded-xl bg-[#FFA41C] px-6 py-3 text-sm font-semibold text-slate-900 transition hover:bg-[#F89912] active:scale-[0.97]"
+      <div className="mx-auto w-full max-w-6xl px-4">
+        <div className="mb-5 flex items-baseline justify-between">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            {t("yourCart")}
+          </h1>
+          {cart.items.length > 0 && (
+            <div className="flex gap-4">
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={clear}
+                className="text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-50"
               >
-                {t("browseProducts")}
-              </Link>
-            </div>
-          ) : (
-            <div className={gridCls}>
-              {cart.map((order) => (
-                <Receipt key={order.id} order={order} number={numberOf.get(order.id)}>
-                  {renderCancel(order)}
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/pay/${order.id}`)}
-                    className="rounded-md bg-[#FFA41C] px-4 py-1.5 text-xs font-semibold text-slate-900 transition hover:bg-[#F89912] active:scale-[0.97]"
-                  >
-                    {t("checkout")}
-                  </button>
-                </Receipt>
-              ))}
+                Clear cart
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/checkout")}
+                className="rounded-xl bg-[#FFA41C] px-5 py-2 text-sm font-semibold text-slate-900"
+              >
+                Proceed to checkout
+              </button>
             </div>
           )}
-        </section>
+        </div>
 
-        {history.length > 0 && (
-          <section>
-            <h2 className="mb-5 text-2xl font-bold tracking-tight text-slate-900">
-              {t("myOrders")}
-            </h2>
-            <div className={gridCls}>
-              {history.map((order) => (
-                <Receipt key={order.id} order={order} number={numberOf.get(order.id)}>
-                  {order.status === "confirmed" ? renderCancel(order) : null}
-                </Receipt>
+        {error && (
+          <div className="mb-5 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <span>{error}</span>
+            <button type="button" onClick={refresh} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        )}
+
+        {loading && cart.items.length === 0 ? (
+          <div className="grid gap-4">
+            {[0, 1].map((item) => (
+              <div key={item} className="h-32 animate-pulse rounded-xl bg-white/70" />
+            ))}
+          </div>
+        ) : cart.items.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+            <ShoppingBag size={40} className="mx-auto text-slate-300" />
+            <h3 className="mt-3 font-semibold text-slate-900">
+              {t("cartEmptyTitle")}
+            </h3>
+            <p className="mx-auto mb-5 mt-1 max-w-sm text-sm text-slate-500">
+              {t("cartEmptyHint")}
+            </p>
+            <Link
+              to="/home"
+              className="inline-block rounded-xl bg-[#FFA41C] px-6 py-3 text-sm font-semibold text-slate-900 transition hover:bg-[#F89912] active:scale-[0.97]"
+            >
+              {t("browseProducts")}
+            </Link>
+          </div>
+        ) : (
+          <div className="grid items-start gap-6 lg:grid-cols-[1fr_320px]">
+            <div className="grid gap-4">
+              {cart.items.map((item) => {
+                const image = cartImage(item);
+                const busy = busyId === item.product_id;
+                return (
+                  <article
+                    key={item.id}
+                    className="flex gap-4 rounded-xl bg-white p-4 shadow-sm"
+                  >
+                    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                      {image ? (
+                        <img src={image} alt="" className="h-full w-full object-contain" />
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="font-semibold text-slate-900">{item.name}</h2>
+                      {item.brand && (
+                        <p className="text-sm text-slate-500">{item.brand}</p>
+                      )}
+                      <p className="mt-1 font-semibold text-slate-800">
+                        {money(item.price)}
+                      </p>
+                      {!item.available && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          Currently unavailable
+                        </p>
+                      )}
+                      <div className="mt-3 flex items-center justify-between gap-3">
+                        <div className="inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-slate-300">
+                          <button
+                            type="button"
+                            disabled={busy || item.quantity <= 1}
+                            onClick={() => changeQuantity(item, item.quantity - 1)}
+                            className="flex w-9 items-center justify-center hover:bg-slate-50 disabled:opacity-40"
+                            aria-label="Decrease quantity"
+                          >
+                            <Minus size={14} />
+                          </button>
+                          <span className="flex min-w-10 items-center justify-center border-x border-slate-300 text-sm">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy || item.quantity >= 100}
+                            onClick={() => changeQuantity(item, item.quantity + 1)}
+                            className="flex w-9 items-center justify-center hover:bg-slate-50 disabled:opacity-40"
+                            aria-label="Increase quantity"
+                          >
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => remove(item.product_id)}
+                          className="flex items-center gap-1 text-sm font-medium text-red-600 disabled:opacity-50"
+                        >
+                          <Trash2 size={15} />
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            <aside className="rounded-xl bg-white p-5 shadow-sm">
+              <h2 className="font-bold text-slate-900">Order summary</h2>
+              <div className="mt-4 space-y-2 text-sm">
+                <div className="flex justify-between text-slate-600">
+                  <span>Items ({cart.total_items})</span>
+                  <span>{money(cart.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Delivery</span>
+                  <span>{money(cart.delivery_charge)}</span>
+                </div>
+              </div>
+              <div className="mt-4 flex justify-between border-t border-slate-200 pt-4 text-lg font-bold">
+                <span>Total</span>
+                <span>{money(cart.total)}</span>
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {orders.length > 0 && (
+          <section className="mt-10">
+            <h2 className="mb-4 text-xl font-bold text-slate-900">My orders</h2>
+            <div className="grid gap-3">
+              {orders.map((order) => (
+                <Link
+                  key={order.id}
+                  to={`/orders/${order.id}`}
+                  className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-900">Order #{order.id}</p>
+                    <p className="text-sm text-slate-500">
+                      {order.status} · {order.payment_method?.replace(/_/g, " ") || "Cash on Delivery"}
+                    </p>
+                  </div>
+                  <span className="font-bold text-slate-900">{money(order.total)}</span>
+                </Link>
               ))}
             </div>
           </section>

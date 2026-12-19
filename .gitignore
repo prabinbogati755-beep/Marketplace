@@ -1,1 +1,24 @@
+# Dependencies
 node_modules/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+server/.env
+client/.env
+
+# Database backups & dumps
+*.backup
+*.sql
+*.dump
+database/*.backup
+
+# Build outputs
+dist/
+client/dist/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

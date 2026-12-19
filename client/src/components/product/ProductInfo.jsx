@@ -23,11 +23,11 @@ import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
 
-import { useAuth } from "../../context/AuthContext";
-import { useCart } from "../../context/CartContext";
-import { useToast } from "../../context/ToastContext";
-import { useWishlist } from "../../context/WishlistContext";
-import { useLanguage } from "../../context/LanguageContext";
+import { useAuth } from "../../hooks/useAuth";
+import { useCart } from "../../hooks/useCart";
+import { useToast } from "../../hooks/useToast";
+import { useWishlist } from "../../hooks/useWishlist";
+import { useLanguage } from "../../hooks/useLanguage";
 import DeliveryConfirmModal from "./DeliveryConfirmModal";
 
 const pinIcon = L.icon({
@@ -155,10 +155,11 @@ function ProductInfo({ product, onLocationConfirm }) {
 
   const { requireAuth, token } = useAuth();
   const navigate = useNavigate();
-  const { refresh: refreshCart } = useCart();
+  const { refresh: refreshCart, addItem } = useCart();
   const toast = useToast();
   const { has: inWishlist, toggle: toggleWishlist } = useWishlist();
   const { t } = useLanguage();
+  const [addingToCart, setAddingToCart] = useState(false);
 
   useEffect(() => {
     try {
@@ -311,6 +312,20 @@ function ProductInfo({ product, onLocationConfirm }) {
     }, t("loginToBuy"));
   }
 
+  function handleAddToCart() {
+    requireAuth(async () => {
+      setAddingToCart(true);
+      try {
+        await addItem(product.id, quantity);
+        toast(`${t("addToCart")}: ${product.name}`, "success");
+      } catch (error) {
+        toast(error.message || "Could not add to cart.", "error");
+      } finally {
+        setAddingToCart(false);
+      }
+    }, t("loginToBuy"));
+  }
+
   async function placeOrder(address) {
     try {
       const response = await fetch("/api/orders", {
@@ -422,6 +437,15 @@ function ProductInfo({ product, onLocationConfirm }) {
           </div>
 
           <div className="mt-4 max-w-[280px] space-y-2">
+            <button
+              type="button"
+              disabled={!inStock || addingToCart}
+              onClick={handleAddToCart}
+              className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {addingToCart ? "Adding..." : t("addToCart")}
+            </button>
+
             <button
               type="button"
               disabled={!inStock}
