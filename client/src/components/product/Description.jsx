@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useLanguage } from "../../context/LanguageContext";
+import { useLanguage } from "../../hooks/useLanguage";
 
 function Description({ product }) {
   const { t } = useLanguage();

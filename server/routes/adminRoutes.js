@@ -7,7 +7,11 @@ router.use(requireAuth, requireRole("admin"));
 
 router.get("/overview", ctrl.overview);
 router.get("/users", ctrl.listUsers);
+router.get("/users/export.csv", ctrl.exportUsersCsv);
+router.get("/users/:id", ctrl.getUserById);
 router.patch("/users/:id/status", ctrl.updateUserStatus);
+router.get("/3d-requests", ctrl.list3dRequests);
+router.patch("/3d-requests/:id", ctrl.update3dRequest);
 router.get("/sellers", ctrl.listSellers);
 router.patch("/sellers/:id/review", ctrl.reviewSeller);
 router.patch("/sellers/:id/commission", ctrl.updateSellerCommission);

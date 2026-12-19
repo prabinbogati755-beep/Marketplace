@@ -1,11 +1,11 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AuthContext } from "./AuthContextInstance";
 
 const API_URL = "/api/auth";
 
-const AuthContext = createContext(null);
-
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [seller, setSeller] = useState(null);
   const [token, setToken] = useState(localStorage.getItem("buywise_token"));
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState({ open: false, message: "" });
@@ -29,6 +29,7 @@ export function AuthProvider({ children }) {
         } else if (res.ok) {
           const data = await res.json();
           setUser(data.user);
+          setSeller(data.seller || null);
         }
       } catch {
         // server unreachable (for example restarting): keep the token
@@ -54,16 +55,21 @@ export function AuthProvider({ children }) {
     localStorage.setItem("buywise_token", data.token);
     setToken(data.token);
     setUser(data.user);
+    return data.user;
   }
+
+  const updateUser = useCallback((nextUser) => {
+    setUser((prev) => (nextUser ? { ...prev, ...nextUser } : prev));
+  }, []);
 
   // email + password
   async function login(email, password) {
-    saveSession(await request("/login", { email, password }));
+    return saveSession(await request("/login", { email, password }));
   }
 
   async function signup(name, username, email, password) {
     await request("/signup", { name, username, email, password });
-    await login(email, password);
+    return login(email, password);
   }
 
   // phone + one-time code
@@ -72,22 +78,23 @@ export function AuthProvider({ children }) {
   }
 
   async function verifyOtp(phone, code, name, username) {
-    saveSession(await request("/otp/verify", { phone, code, name, username }));
+    return saveSession(await request("/otp/verify", { phone, code, name, username }));
   }
 
   // is this username free? returns { available, message, suggestions }
-  async function checkUsername(username) {
+  const checkUsername = useCallback(async (username) => {
     const res = await fetch(
       `${API_URL}/username-check?username=${encodeURIComponent(username)}`
     );
     return res.json();
-  }
+  }, []);
 
-  function logout() {
+  const logout = useCallback(() => {
     localStorage.removeItem("buywise_token");
     setToken(null);
     setUser(null);
-  }
+    setSeller(null);
+  }, []);
 
   // Run the action if logged in, otherwise open the popup first
   function requireAuth(action, message) {
@@ -119,6 +126,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         user,
+        seller,
         token,
         loading,
         login,
@@ -126,6 +134,7 @@ export function AuthProvider({ children }) {
         sendOtp,
         verifyOtp,
         checkUsername,
+        updateUser,
         logout,
         requireAuth,
         modal,
@@ -136,8 +145,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  return useContext(AuthContext);
 }

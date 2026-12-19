@@ -1,10 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { useAuth } from "./AuthContext";
-import { useToast } from "./ToastContext";
+import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "../hooks/useAuth";
+import { useToast } from "../hooks/useToast";
+import { WishlistContext } from "./WishlistContextInstance";
 
 const API = "/api/wishlist";
-
-const WishlistContext = createContext(null);
 
 export function WishlistProvider({ children }) {
   const { token } = useAuth();
@@ -27,7 +26,13 @@ export function WishlistProvider({ children }) {
   }, [token]);
 
   useEffect(() => {
-    refresh();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) refresh();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [refresh]);
 
   const has = (productId) => items.some((i) => i.id === productId);
@@ -73,8 +78,4 @@ export function WishlistProvider({ children }) {
       {children}
     </WishlistContext.Provider>
   );
-}
-
-export function useWishlist() {
-  return useContext(WishlistContext);
 }

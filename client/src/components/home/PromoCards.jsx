@@ -3,17 +3,11 @@ import { useNavigate } from "react-router-dom";
 
 import appliances1 from "../../assets/CategoryCards/appliances1.jpeg";
 import appliances2 from "../../assets/CategoryCards/appliances2.jpeg";
-import appliances3 from "../../assets/CategoryCards/appliances3.jpg";
-import appliances4 from "../../assets/CategoryCards/appliances4.jpg";
-
 import technology1 from "../../assets/CategoryCards/technology1.jpg";
 import technology2 from "../../assets/CategoryCards/technology2.jpg";
-import technology3 from "../../assets/CategoryCards/technology3.jpeg";
 
 import fashion1 from "../../assets/CategoryCards/fashion1.jpeg";
-import fashion2 from "../../assets/CategoryCards/fashion2.jpg";
 import fashion3 from "../../assets/CategoryCards/fashion3.jpeg";
-import fashion4 from "../../assets/CategoryCards/fashion4.jpeg";
 
 import gaming1 from "../../assets/CategoryCards/gaming1.jpeg";
 import gaming2 from "../../assets/CategoryCards/gaming2.jpeg";
