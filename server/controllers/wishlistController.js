@@ -85,3 +85,57 @@ exports.remove = async (req, res) => {
     res.status(500).json({ message: "Server Error" });
   }
 };
+
+// POST /api/wishlist/:productId/move-to-cart
+exports.moveToCart = async (req, res) => {
+  const productId = parseId(req);
+  if (!productId) return res.status(400).json({ message: "Invalid product." });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const product = await client.query(
+      "SELECT id, stock, status, is_active FROM products WHERE id = $1 FOR UPDATE;",
+      [productId]
+    );
+    if (
+      product.rows.length === 0 ||
+      product.rows[0].status !== "approved" ||
+      !product.rows[0].is_active ||
+      Number(product.rows[0].stock) < 1
+    ) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Product not found or unavailable." });
+    }
+
+    const existing = await client.query(
+      "SELECT quantity FROM cart_items WHERE user_id = $1 AND product_id = $2;",
+      [req.userId, productId]
+    );
+    const nextQuantity = Number(existing.rows[0]?.quantity || 0) + 1;
+    if (nextQuantity > Number(product.rows[0].stock)) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ message: "Requested quantity exceeds available stock." });
+    }
+
+    await client.query(
+      `INSERT INTO cart_items (user_id, product_id, quantity)
+       VALUES ($1,$2,1)
+       ON CONFLICT (user_id, product_id)
+       DO UPDATE SET quantity = cart_items.quantity + 1, updated_at = NOW();`,
+      [req.userId, productId]
+    );
+    await client.query(
+      "DELETE FROM wishlist WHERE user_id = $1 AND product_id = $2;",
+      [req.userId, productId]
+    );
+    await client.query("COMMIT");
+    res.json({ message: "Moved to cart." });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Move wishlist item to cart error:", err);
+    res.status(500).json({ message: "Server Error" });
+  } finally {
+    client.release();
+  }
+};
