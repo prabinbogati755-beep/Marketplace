@@ -1,0 +1,50 @@
+-- BuyWise profile, product soft-delete, 3D request, and mesh metadata schema.
+-- Safe to re-run: only adds missing columns, tables, and indexes.
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS avatar_url TEXT,
+  ADD COLUMN IF NOT EXISTS avatar_object_key TEXT;
+
+ALTER TABLE products
+  ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS product_3d_requests (
+  id SERIAL PRIMARY KEY,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  seller_id INTEGER NOT NULL REFERENCES sellers(id) ON DELETE CASCADE,
+  status VARCHAR(30) NOT NULL DEFAULT 'requested',
+  seller_note TEXT,
+  admin_note TEXT,
+  model_url TEXT,
+  model_object_key TEXT,
+  reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  completed_at TIMESTAMPTZ,
+  published_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_product_3d_requests_product_id
+  ON product_3d_requests(product_id);
+CREATE INDEX IF NOT EXISTS idx_product_3d_requests_seller_id
+  ON product_3d_requests(seller_id);
+CREATE INDEX IF NOT EXISTS idx_product_3d_requests_status
+  ON product_3d_requests(status);
+
+CREATE TABLE IF NOT EXISTS product_mesh_info (
+  id SERIAL PRIMARY KEY,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  mesh_name TEXT NOT NULL,
+  title TEXT,
+  description TEXT,
+  subtitle TEXT,
+  features JSONB NOT NULL DEFAULT '[]'::jsonb,
+  icon TEXT,
+  image TEXT,
+  learn_more_url TEXT,
+  UNIQUE (product_id, mesh_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_product_mesh_info_product_id
+  ON product_mesh_info(product_id);
