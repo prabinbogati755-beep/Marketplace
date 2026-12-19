@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Boxes,
-  LayoutDashboard,
-  Package,
-  ShoppingCart,
-  WalletCards,
+  LayoutDashboard, Package, PlusSquare, ShoppingCart, WalletCards, Store,
 } from "lucide-react";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
@@ -13,10 +9,11 @@ import { useToast } from "../hooks/useToast";
 
 const NAV_ITEMS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "products", label: "Products", icon: Package },
+  { id: "products", label: "My products", icon: Package },
+  { id: "add-product", label: "Add product", icon: PlusSquare },
   { id: "orders", label: "Orders", icon: ShoppingCart },
-  { id: "inventory", label: "Inventory", icon: Boxes },
-  { id: "payouts", label: "Payouts", icon: WalletCards },
+  { id: "payouts", label: "Earnings and payouts", icon: WalletCards },
+  { id: "store", label: "Store profile", icon: Store },
 ];
 
 const money = (value) =>
@@ -389,7 +386,6 @@ export default function SellerPortal() {
   const dashboard = data.dashboard || {};
   const products = Array.isArray(data.products) ? data.products : [];
   const orders = Array.isArray(data.orders) ? data.orders : [];
-  const inventory = Array.isArray(data.inventory) ? data.inventory : [];
   const payouts = Array.isArray(data.payouts?.payouts) ? data.payouts.payouts : [];
 
   const productColumns = [
@@ -460,10 +456,20 @@ export default function SellerPortal() {
           ) : null}
 
           {tab === "products" ? (
-            <div className="space-y-5">
-              <section className="rounded-md border border-slate-200 bg-white p-4">
-                <h2 className="font-semibold text-slate-900">Add product</h2>
-                <form onSubmit={createProduct} className="mt-4 grid gap-3 md:grid-cols-2">
+            <section className="rounded-md border border-slate-200 bg-white p-4">
+              <h2 className="mb-3 font-semibold text-slate-900">My products</h2>
+              <DataTable columns={productColumns} rows={products} emptyMessage="No products." />
+            </section>
+          ) : null}
+
+          {tab === "add-product" ? (
+            <section className="rounded-md border border-slate-200 bg-white p-4">
+              <h2 className="font-semibold text-slate-900">Add product</h2>
+              <div className="mt-3 flex gap-2">
+                <button type="button" className="border-b-2 border-[#FFA41C] px-3 py-2 text-sm font-semibold">2D</button>
+                <button type="button" className="px-3 py-2 text-sm text-slate-600">3D</button>
+              </div>
+              <form onSubmit={createProduct} className="mt-4 grid gap-3 md:grid-cols-2">
                   {[
                     ["name", "Product name", "text"],
                     ["brand", "Brand", "text"],
@@ -505,35 +511,13 @@ export default function SellerPortal() {
                     </button>
                   </div>
                 </form>
-              </section>
-              <section className="rounded-md border border-slate-200 bg-white p-4">
-                <h2 className="mb-3 font-semibold text-slate-900">Products</h2>
-                <DataTable columns={productColumns} rows={products} emptyMessage="No products." />
-              </section>
-            </div>
+            </section>
           ) : null}
 
           {tab === "orders" ? (
             <section className="rounded-md border border-slate-200 bg-white p-4">
               <h2 className="mb-3 font-semibold text-slate-900">Orders</h2>
               <DataTable columns={orderColumns} rows={orders} emptyMessage="No orders." />
-            </section>
-          ) : null}
-
-          {tab === "inventory" ? (
-            <section className="rounded-md border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 font-semibold text-slate-900">Inventory</h2>
-              <DataTable
-                columns={[
-                  { key: "product_id", label: "Product ID" },
-                  { key: "change_amount", label: "Change" },
-                  { key: "previous_stock", label: "Previous" },
-                  { key: "new_stock", label: "New" },
-                  { key: "reason", label: "Reason" },
-                ]}
-                rows={inventory}
-                emptyMessage="No inventory movements."
-              />
             </section>
           ) : null}
 
@@ -550,6 +534,20 @@ export default function SellerPortal() {
                 rows={payouts}
                 emptyMessage="No payout records."
               />
+            </section>
+          ) : null}
+
+          {tab === "store" ? (
+            <section className="rounded-md border border-slate-200 bg-white p-4">
+              <h2 className="mb-3 font-semibold text-slate-900">Store profile</h2>
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                {Object.entries(profile || {}).slice(0, 12).map(([key, value]) => (
+                  <div key={key} className="border-b border-slate-100 pb-2">
+                    <dt className="text-slate-500">{key}</dt>
+                    <dd className="break-words text-slate-800">{String(value ?? "—")}</dd>
+                  </div>
+                ))}
+              </dl>
             </section>
           ) : null}
         </>

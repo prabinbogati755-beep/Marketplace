@@ -773,3 +773,171 @@ exports.listLogs = async (req, res) => {
     res.status(500).json({ message: "Server Error" });
   }
 };
+
+function csvCell(value) {
+  let text = value === null || value === undefined ? "" : String(value);
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function sendCsv(res, filename, columns, rows) {
+  const lines = [columns.map((column) => csvCell(column.label)).join(",")];
+  for (const row of rows) {
+    lines.push(columns.map((column) => csvCell(row[column.key])).join(","));
+  }
+  res.set({
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+  });
+  res.send(`\uFEFF${lines.join("\r\n")}\r\n`);
+}
+
+exports.exportOrdersCsv = async (req, res) => {
+  try {
+    const status = String(req.query.status || "").trim();
+    const params = [];
+    let where = "";
+    if (status) {
+      params.push(status);
+      where = "WHERE o.status = $1";
+    }
+    const { rows } = await pool.query(
+      `SELECT o.id, o.created_at, o.status, o.payment_status, o.total,
+              u.username AS customer
+       FROM orders o JOIN users u ON u.id = o.user_id
+       ${where} ORDER BY o.created_at DESC;`,
+      params
+    );
+    sendCsv(res, "orders.csv", [
+      { key: "id", label: "Order ID" }, { key: "created_at", label: "Date" },
+      { key: "status", label: "Status" }, { key: "payment_status", label: "Payment status" },
+      { key: "total", label: "Amount" }, { key: "customer", label: "Customer" },
+    ], rows);
+  } catch (err) {
+    console.error("Export orders CSV error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.exportUsersCsv = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, name, username, email, role, status, created_at
+       FROM users ORDER BY created_at DESC;`
+    );
+    sendCsv(res, "users.csv", [
+      { key: "id", label: "ID" }, { key: "name", label: "Name" },
+      { key: "username", label: "Username" }, { key: "email", label: "Email" },
+      { key: "role", label: "Role" }, { key: "status", label: "Status" },
+      { key: "created_at", label: "Created" },
+    ], rows);
+  } catch (err) {
+    console.error("Export users CSV error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.exportProductsCsv = async (req, res) => {
+  try {
+    const status = String(req.query.status || "").trim();
+    const params = [];
+    let where = "";
+    if (status) {
+      params.push(status);
+      where = "WHERE p.status = $1";
+    }
+    const { rows } = await pool.query(
+      `SELECT p.id, p.name, p.brand, c.name AS category, p.price, p.stock,
+              p.status, p.is_active, s.store_name AS seller
+       FROM products p LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN sellers s ON s.id = p.seller_id
+       ${where} ORDER BY p.id DESC;`,
+      params
+    );
+    sendCsv(res, "products.csv", [
+      { key: "id", label: "ID" }, { key: "name", label: "Product" },
+      { key: "brand", label: "Brand" }, { key: "category", label: "Category" },
+      { key: "price", label: "Price" }, { key: "stock", label: "Stock" },
+      { key: "status", label: "Status" }, { key: "is_active", label: "Active" },
+      { key: "seller", label: "Seller" },
+    ], rows);
+  } catch (err) {
+    console.error("Export products CSV error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.exportPayoutsCsv = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT sp.id, s.store_name AS seller, sp.amount, sp.status,
+              sp.settlement_reference, sp.settlement_date, sp.created_at
+       FROM seller_payouts sp JOIN sellers s ON s.id = sp.seller_id
+       ORDER BY sp.created_at DESC;`
+    );
+    sendCsv(res, "payouts.csv", [
+      { key: "id", label: "Payout ID" }, { key: "seller", label: "Seller" },
+      { key: "amount", label: "Amount" }, { key: "status", label: "Status" },
+      { key: "settlement_reference", label: "Settlement reference" },
+      { key: "settlement_date", label: "Settlement date" }, { key: "created_at", label: "Created" },
+    ], rows);
+  } catch (err) {
+    console.error("Export payouts CSV error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.exportActivityCsv = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, action, target_type, target_id, reason, metadata, created_at
+       FROM audit_logs ORDER BY created_at DESC;`
+    );
+    sendCsv(res, "activity.csv", [
+      { key: "id", label: "ID" }, { key: "action", label: "Action" },
+      { key: "target_type", label: "Target type" }, { key: "target_id", label: "Target ID" },
+      { key: "reason", label: "Reason" }, { key: "metadata", label: "Metadata" },
+      { key: "created_at", label: "Date" },
+    ], rows);
+  } catch (err) {
+    console.error("Export activity CSV error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.exportSalesCsv = async (req, res) => {
+  try {
+    const from = String(req.query.from || "").trim();
+    const to = String(req.query.to || "").trim();
+    const params = [];
+    const where = [];
+    if (from) {
+      params.push(from);
+      where.push(`o.created_at >= $${params.length}::date`);
+    }
+    if (to) {
+      params.push(to);
+      where.push(`o.created_at < ($${params.length}::date + INTERVAL '1 day')`);
+    }
+    where.push("o.status = 'delivered'");
+    const { rows } = await pool.query(
+      `SELECT o.created_at, o.id AS order_id, COALESCE(s.store_name,'BuyWise Direct') AS seller,
+              i.product_name AS product, i.quantity, i.line_total AS amount,
+              i.commission_amount AS commission
+       FROM orders o JOIN order_items i ON i.order_id = o.id
+       LEFT JOIN sellers s ON s.id = i.seller_id
+       WHERE ${where.join(" AND ")}
+       ORDER BY o.created_at DESC, o.id DESC;`,
+      params
+    );
+    sendCsv(res, "sales-report.csv", [
+      { key: "created_at", label: "Date" }, { key: "order_id", label: "Order ID" },
+      { key: "seller", label: "Seller" }, { key: "product", label: "Product" },
+      { key: "quantity", label: "Quantity" }, { key: "amount", label: "Amount" },
+      { key: "commission", label: "Commission" },
+    ], rows);
+  } catch (err) {
+    console.error("Export sales CSV error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
