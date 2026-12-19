@@ -16,7 +16,10 @@ const pool = process.env.DATABASE_URL
 
 pool
   .connect()
-  .then(() => console.log("✅ PostgreSQL Connected"))
+  .then((client) => {
+    client.release();
+    console.log("✅ PostgreSQL Connected");
+  })
   .catch((err) => console.error("❌ Database Connection Failed:", err));
 
 module.exports = pool;
