@@ -1,0 +1,51 @@
+const fs = require("fs");
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
+const pool = require("../config/db");
+
+const migrations = [
+  "000_base_schema.sql",
+  "001_marketplace_foundation.sql",
+  "002_cod_idempotency.sql",
+];
+
+async function run() {
+  const client = await pool.connect();
+  try {
+    await client.query(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (
+         id SERIAL PRIMARY KEY,
+         name TEXT UNIQUE NOT NULL,
+         applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+       );`
+    );
+    for (const file of migrations) {
+      const applied = await client.query(
+        "SELECT 1 FROM schema_migrations WHERE name = $1;",
+        [file]
+      );
+      if (applied.rows.length > 0) {
+        console.log(`Migration already applied: ${file}`);
+        continue;
+      }
+
+      await client.query("BEGIN");
+      await client.query(fs.readFileSync(path.join(__dirname, file), "utf8"));
+      await client.query(
+        "INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING;",
+        [file]
+      );
+      await client.query("COMMIT");
+      console.log(`Migration applied: ${file}`);
+    }
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error(`Migration failed: ${err.message}`);
+    process.exitCode = 1;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+run();
