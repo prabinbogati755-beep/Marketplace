@@ -1,0 +1,133 @@
+/* =====================================================================
+   BUYWISE DESIGN SYSTEM  -  SINGLE SOURCE OF TRUTH (permanent)
+   Look = the "Casual Inspirations" reference: light Inter display type,
+   quiet gray body text, pill buttons, soft off-white page.
+   Imported in client/src/main.jsx AFTER index.css so it wins.
+   To change the whole site's background: edit --bg only.
+   ===================================================================== */
+
+:root {
+  /* color */
+  --bg: #F5F5F2;        /* page background, EVERY page (navbar, footer, admin, seller too) */
+  --surface: #EAEAE8;   /* image tiles, product tiles, soft panels */
+  --panel: #FFFFFF;     /* inputs, modals, dropdowns, toasts ONLY */
+  --ink: #111111;       /* headings, primary text, primary buttons */
+  --ink-2: #555555;     /* body paragraphs */
+  --muted: #8A8A86;     /* meta text, placeholders */
+  --line: #D9D9D5;      /* hairlines, inactive chip borders */
+  --heart: #F46262;     /* wishlist heart when active */
+
+  /* type */
+  --font: Inter, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* ---------- base ---------- */
+html, body, #root { background: var(--bg); }
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  font-weight: 400;
+  font-variant-numeric: lining-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+#root { min-height: 100vh; }
+
+/* one font everywhere (kills font-sans / font-serif / custom families).
+   If the project uses an icon FONT (fontawesome, material-icons), add its class to the exception below. */
+body, body *:not(code):not(pre):not(kbd):not(samp) { font-family: var(--font) !important; }
+code, pre, kbd, samp { font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+/* headings: light, tight, like "Casual Inspirations" */
+h1, h2, h3 { font-weight: 300 !important; letter-spacing: -0.03em !important; color: var(--ink); line-height: 1.05; }
+h4, h5, h6 { font-weight: 500 !important; letter-spacing: -0.01em; color: var(--ink); }
+
+/* numbers: same font, tabular so prices/columns align */
+table, .price, .t-num, .t-num-lg { font-variant-numeric: lining-nums tabular-nums; }
+
+::selection { background: var(--ink); color: #fff; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+input::placeholder, textarea::placeholder { color: var(--muted); }
+
+/* ---------- type scale (use these classes) ---------- */
+.t-hero    { font-size: clamp(48px, 6.7vw, 80px); font-weight: 300; letter-spacing: -0.03em; line-height: .92; color: var(--ink); }
+.t-display { font-size: clamp(40px, 5vw, 59px);   font-weight: 300; letter-spacing: -0.03em; line-height: 1;   color: var(--ink); }
+.t-h2      { font-size: clamp(30px, 3.4vw, 40px); font-weight: 300; letter-spacing: -0.03em; line-height: 1.05; color: var(--ink); }
+.t-h3      { font-size: 24px;                     font-weight: 300; letter-spacing: -0.02em; line-height: 1.1;  color: var(--ink); }
+.t-body    { font-size: 16px; font-weight: 400; line-height: 1.5;  color: var(--ink-2); }
+.t-small   { font-size: 14px; font-weight: 400; line-height: 1.45; color: var(--muted); }
+.t-product { font-size: 16px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.3; color: var(--ink); }
+.t-label   { font-size: 13px; font-weight: 500; letter-spacing: .12em; line-height: 1; text-transform: uppercase; color: var(--ink); }
+.t-num     { font-size: 16px; font-weight: 500; line-height: 1.3; color: var(--ink); }                                   /* prices, qty, order numbers */
+.t-num-lg  { font-size: clamp(32px, 4vw, 40px); font-weight: 300; letter-spacing: -0.03em; line-height: 1; color: var(--ink); } /* totals, dashboard stats */
+
+/* ---------- buttons / chips (pill) ---------- */
+.btn, .btn-outline {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 43px; padding: 0 24px; border-radius: 999px;
+  font-size: 13px; font-weight: 500; letter-spacing: .12em; line-height: 1; text-transform: uppercase;
+  text-decoration: none; cursor: pointer; transition: opacity .15s, background-color .15s, color .15s;
+}
+.btn         { background: var(--ink); color: #fff; border: 1px solid var(--ink); }
+.btn-outline { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
+.btn:hover   { opacity: .88; }
+.btn-outline:hover { background: var(--ink); color: #fff; }
+.btn-sm { height: 36px; padding: 0 18px; font-size: 12px; }
+.btn:disabled, .btn-outline:disabled { opacity: .4; cursor: not-allowed; }
+
+.chip {
+  display: inline-flex; align-items: center; height: 40px; padding: 0 20px; border-radius: 999px;
+  font-size: 13px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--ink); background: transparent; border: 1px solid var(--line); cursor: pointer;
+}
+.chip.is-active, .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+/* ---------- surfaces / plain utilities (work with any Tailwind version) ---------- */
+.bg-page    { background-color: var(--bg); }
+.bg-surface { background-color: var(--surface); }
+.bg-panel   { background-color: var(--panel); }
+.text-ink   { color: var(--ink); }
+.text-ink-2 { color: var(--ink-2); }
+.text-muted { color: var(--muted); }
+.border-line { border-color: var(--line); }
+.tile       { background: var(--surface); border-radius: 24px; overflow: hidden; }
+
+/* ===== LANDING-ADDITIONS (landing page only; appended once by APPLY-FILES.bat) ===== */
+
+/* hero headline on the photo */
+.t-hero-landing { font-size: clamp(44px, 5.2vw, 72px); font-weight: 300; letter-spacing: -0.03em; line-height: .95; color: #fff; }
+
+/* text that sits on the photo: put class "on-photo" on the wrapper (beats the dark .t-* colors) */
+.on-photo h1, .on-photo h2, .on-photo h3, .on-photo .t-label, .on-photo .t-small { color: #fff; }
+.on-photo .t-body { font-size: 18px; line-height: 1.55; color: rgba(255,255,255,.9); }
+
+/* buttons that sit on the photo (combine with .btn / .btn-outline) */
+.btn-light { background: #fff; color: var(--ink); border: 1px solid #fff; }
+.btn-light:hover { opacity: .9; }
+.btn-outline-light { background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.7); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.btn-outline-light:hover { background: #fff; color: var(--ink); }
+
+/* soft scrim over the background photo so white text stays readable */
+.landing-scrim { background: linear-gradient(90deg, rgba(8,16,32,.48) 0%, rgba(8,16,32,.18) 48%, rgba(8,16,32,0) 72%), linear-gradient(180deg, rgba(8,16,32,.25) 0%, rgba(8,16,32,0) 35%); }
+@media (max-width: 1279px) { .landing-scrim { background: rgba(8,16,32,.38); } }
+
+/* floating surfaces (the only place a shadow is allowed) */
+.glass-card { background: rgba(255,255,255,.88); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.6); border-radius: 28px; box-shadow: 0 24px 60px rgba(0,0,0,.22); }
+.float-card { position: relative; display: block; border-radius: 28px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.22); transition: transform .25s ease; }
+.float-card:hover { transform: translateY(-4px); }
+@media (prefers-reduced-motion: reduce) { .float-card { transition: none; } .float-card:hover { transform: none; } }
+
+/* login / sign-up card */
+.auth-tab { padding: 0 0 6px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 13px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; }
+.auth-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.auth-field { position: relative; display: block; }
+.auth-field > svg { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; color: var(--muted); pointer-events: none; }
+.auth-field > input { width: 100%; padding: 14px 36px 14px 32px; background: transparent; border: 0; border-bottom: 1px solid rgba(17,17,17,.28); border-radius: 0; font-size: 16px; color: var(--ink); outline: none; transition: border-color .15s, box-shadow .15s; }
+.auth-field > input:focus { border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
+.auth-eye { position: absolute; right: 0; top: 50%; transform: translateY(-50%); padding: 6px; background: none; border: 0; color: var(--muted); cursor: pointer; }
+.auth-eye:hover { color: var(--ink); }
+.auth-error { font-size: 14px; line-height: 1.4; color: #B3261E; }
+

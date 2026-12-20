@@ -78,8 +78,8 @@ function Description({ product }) {
       </h2>
 
       {/* Disclaimer */}
-      <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-        <p className="text-xs leading-5 text-slate-600 sm:text-sm">
+      <div className="mt-4 rounded-md border border-[#e2e8f0] bg-[#f1f3f5] px-4 py-3">
+        <p className="text-xs leading-5 text-[#475569] sm:text-sm">
           {t("descriptionDisclaimer")}
         </p>
       </div>
@@ -95,11 +95,11 @@ function Description({ product }) {
               <Check
                 size={18}
                 strokeWidth={2}
-                className="mt-1 shrink-0 text-amber-600"
+                className="mt-1 shrink-0 text-[#f59e0b]"
                 aria-hidden="true"
               />
 
-              <span className="text-sm leading-6 text-slate-700 sm:text-base">
+              <span className="text-sm leading-6 text-[#475569] sm:text-base">
                 {point}
               </span>
             </li>
@@ -108,14 +108,14 @@ function Description({ product }) {
       )}
 
       {/* Warranty and returns */}
-      <div className="mt-5 space-y-4 border-t border-slate-200 pt-4">
+      <div className="mt-5 space-y-4 border-t border-[#e2e8f0] pt-4">
         {!warrantyAlreadyExists && (
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-[#0f172a]">
               {t("warrantySupport")}
             </h3>
 
-            <p className="mt-1 text-sm leading-6 text-slate-600">
+            <p className="mt-1 text-sm leading-6 text-[#475569]">
               {t("warrantyText")}
             </p>
           </div>
@@ -123,11 +123,11 @@ function Description({ product }) {
 
         {!returnAlreadyExists && (
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">
+            <h3 className="text-sm font-semibold text-[#0f172a]">
               {t("returnPolicy")}
             </h3>
 
-            <p className="mt-1 text-sm leading-6 text-slate-600">
+            <p className="mt-1 text-sm leading-6 text-[#475569]">
               {t("returnText")}
             </p>
           </div>

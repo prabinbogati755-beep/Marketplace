@@ -26,7 +26,7 @@ function Specifications({ product }) {
   const SpecificationItem = ({ spec }) => (
     <div className="flex min-w-0 items-start gap-3">
       {/* Icon */}
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f1f3f5] text-[#475569]">
         <svg
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 24 24"

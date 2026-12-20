@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import ImageGallery from "../components/product/ImageGallery";
 import ProductInfo from "../components/product/ProductInfo";
@@ -12,26 +12,44 @@ import Reviews from "../components/product/Reviews";
 function ProductDetails() {
   const { id } = useParams();
   const [product, setProduct] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let active = true;
+  const loadProduct = useCallback(() => {
+    const numericId = Number(id);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      setProduct(null);
+      setError("Invalid product ID.");
+      setLoading(false);
+      return () => {};
+    }
 
-    Promise.resolve().then(() => {
-      if (active) {
-        setProduct(null);
-        setError("");
-      }
-    });
+    let active = true;
+    setLoading(true);
+    setError("");
+    setProduct(null);
 
     axios
-      .get(`/api/products/${id}`)
+      .get(`/api/products/${numericId}`)
       .then((res) => {
-        if (active) setProduct(res.data);
+        if (active) {
+          if (!res.data || !res.data.id) {
+            setError("Product not found.");
+          } else {
+            setProduct(res.data);
+          }
+        }
       })
       .catch((err) => {
         console.error("Failed to load product:", err);
-        if (active) setError("Unable to load this product.");
+        if (active) {
+          setError(
+            err.response?.data?.message || "Unable to load this product."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
 
     return () => {
@@ -39,27 +57,54 @@ function ProductDetails() {
     };
   }, [id]);
 
-  if (error) {
+  useEffect(() => {
+    let cleanup = () => {};
+    Promise.resolve().then(() => {
+      cleanup = loadProduct();
+    });
+    return () => cleanup();
+  }, [loadProduct]);
+
+  if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#EAEDED]">
-        <p className="text-sm text-red-600">{error}</p>
+      <div className="flex min-h-screen items-center justify-center bg-page">
+        <p className="t-small">Loading product...</p>
       </div>
     );
   }
 
-  if (!product) {
+  if (error || !product) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#EAEDED]">
-        <p className="text-sm text-slate-600">Loading product...</p>
+      <div className="flex min-h-screen items-center justify-center bg-page px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <p className="text-base font-semibold text-red-600">
+            {error || "Unable to load this product."}
+          </p>
+          <div className="mt-5 flex justify-center gap-3">
+            <button
+              type="button"
+              onClick={loadProduct}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              Retry
+            </button>
+            <Link
+              to="/home"
+              className="rounded-lg bg-[#0f172a] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+            >
+              Back to Home
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#EAEDED] py-5 sm:py-7">
+    <main className="min-h-screen bg-page py-5 sm:py-7">
       <div className="mx-auto w-full max-w-[1440px] px-3 sm:px-5 lg:px-8">
-        {/* Gallery on the left, product information on the right */}
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-6">
+        {/* Gallery on the left (~46%), product info + map on the right (~54%) */}
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,0.46fr)_minmax(0,0.54fr)] lg:gap-6">
           <div className="min-w-0">
             <ImageGallery
               images={product.images}
