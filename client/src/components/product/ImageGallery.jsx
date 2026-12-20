@@ -1,10 +1,7 @@
-
 import { Component, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import ModelViewer from "../3D/ModelViewer";
 
-// Register product images with Vite so they are included
-// in the production build.
 const productImageFiles = import.meta.glob(
   "../../assets/products/**/*.{png,jpg,jpeg,webp,avif}",
   {
@@ -49,16 +46,16 @@ function ImageGallery({
       ? "fashion"
       : "appliances";
 
-  // Find the correct image included in the production build.
   const getImageUrl = (image) => {
-    if (/^https?:\/\//i.test(image?.image_url || "")) {
-      return image.image_url;
+    const raw = String(image?.image_url || "").trim();
+    if (!raw) return "";
+    if (/^(https?:\/\/|\/uploads\/|\/assets\/|data:|blob:)/i.test(raw)) {
+      return raw;
     }
-    if (!image?.image_url) return "";
     const imagePath =
-      `../../assets/products/${categoryFolder}/${imageFolder}/${image.image_url}`;
+      `../../assets/products/${categoryFolder}/${imageFolder}/${raw}`;
 
-    return productImageFiles[imagePath] || image.image_url || "";
+    return productImageFiles[imagePath] || raw;
   };
 
   const next = () => {
@@ -92,54 +89,56 @@ function ImageGallery({
   }
 
   return (
-    <>
-      <div className="bg-white rounded-xl shadow-lg p-4">
-
+    <section className="rounded-2xl bg-white p-4 shadow-md sm:p-5">
+      <div>
         {/* Main Image */}
-        <div className="relative bg-white border rounded-xl h-[450px] flex items-center justify-center overflow-hidden">
-
+        <div className="relative flex aspect-[1.17/1] w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-800/70 bg-white">
           {getImageUrl(images[current]) ? (
             <img
               src={getImageUrl(images[current])}
               alt="Product"
-              className="w-full h-full object-contain scale-[1.65] transition-transform duration-300"
+              className="h-full w-full object-cover"
             />
           ) : (
-            <div className="text-sm text-slate-500">Image unavailable</div>
+            <div className="text-sm text-slate-400">Image unavailable</div>
           )}
 
           <button
+            type="button"
             onClick={prev}
-            className="absolute left-3 top-1/2 -translate-y-1/2 bg-yellow-400 hover:bg-yellow-500 rounded-full p-3 shadow-lg transition"
+            aria-label="Previous image"
+            className="absolute left-5 top-1/2 flex h-[56px] w-[56px] -translate-y-1/2 items-center justify-center rounded-full bg-[#FDC700] text-slate-900 shadow-lg transition hover:bg-[#f0bc00] sm:h-[68px] sm:w-[68px]"
           >
-            <ChevronLeft size={24} />
+            <ChevronLeft size={28} strokeWidth={2.2} />
           </button>
 
           <button
+            type="button"
             onClick={next}
-            className="absolute right-3 top-1/2 -translate-y-1/2 bg-yellow-400 hover:bg-yellow-500 rounded-full p-3 shadow-lg transition"
+            aria-label="Next image"
+            className="absolute right-5 top-1/2 flex h-[56px] w-[56px] -translate-y-1/2 items-center justify-center rounded-full bg-[#FDC700] text-slate-900 shadow-lg transition hover:bg-[#f0bc00] sm:h-[68px] sm:w-[68px]"
           >
-            <ChevronRight size={24} />
+            <ChevronRight size={28} strokeWidth={2.2} />
           </button>
         </div>
 
         {/* Dots */}
-        <div className="flex justify-center gap-2 mt-4">
+        <div className="mt-4 flex justify-center gap-2">
           {images.map((_, index) => (
             <button
               key={index}
+              type="button"
               onClick={() => setCurrent(index)}
-              className={`w-3 h-3 rounded-full transition ${
-                current === index
-                  ? "bg-yellow-400"
-                  : "bg-gray-300"
+              aria-label={`View image ${index + 1}`}
+              className={`h-2.5 w-2.5 rounded-full transition ${
+                current === index ? "bg-[#FFA41C]" : "bg-slate-200"
               }`}
             />
           ))}
         </div>
 
         {/* Thumbnails */}
-        <div className="flex justify-center gap-2 mt-4 flex-wrap">
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
           {images.map((image, index) => {
             const url = getImageUrl(image);
             return url ? (
@@ -148,10 +147,8 @@ function ImageGallery({
                 src={url}
                 alt="Product thumbnail"
                 onClick={() => setCurrent(index)}
-                className={`w-12 h-12 object-cover rounded-md border-2 cursor-pointer p-1 bg-white hover:scale-110 transition ${
-                  current === index
-                    ? "border-yellow-400"
-                    : "border-gray-200"
+                className={`h-12 w-12 cursor-pointer rounded-md border-2 bg-white object-cover p-0.5 transition hover:scale-105 ${
+                  current === index ? "border-[#FFA41C]" : "border-slate-200"
                 }`}
               />
             ) : null;
@@ -162,7 +159,7 @@ function ImageGallery({
         {model3d ? (
           <button
             onClick={() => setShow3D(true)}
-            className="mt-5 w-full bg-yellow-400 hover:bg-yellow-500 py-3 rounded-lg font-semibold transition"
+            className="mt-5 w-full rounded-xl bg-[#ffa41c] py-3 font-semibold text-[#0f172a] shadow-sm hover:bg-[#f89912] transition-colors"
           >
             View in 3D
           </button>
@@ -171,13 +168,13 @@ function ImageGallery({
 
       {/* 3D Popup */}
       {show3D && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
 
-          <div className="bg-white rounded-2xl w-[calc(100%-1rem)] h-[70vh] md:w-[700px] md:h-[520px] shadow-2xl relative">
+          <div className="bg-[#ffffff] rounded-2xl w-[calc(100%-1rem)] h-[70vh] md:w-[700px] md:h-[520px] shadow-2xl relative max-w-full">
 
             <button
               onClick={() => setShow3D(false)}
-              className="absolute top-2 right-4 text-3xl font-bold hover:text-red-500 z-20"
+              className="absolute top-3 right-4 text-3xl font-bold text-[#0f172a] hover:text-[#ffa41c] z-20"
             >
               ×
             </button>
@@ -202,7 +199,7 @@ function ImageGallery({
           </div>
         </div>
       )}
-    </>
+    </section>
   );
 }
 

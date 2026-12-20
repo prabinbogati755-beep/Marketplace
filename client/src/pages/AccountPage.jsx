@@ -116,19 +116,19 @@ export default function AccountPage() {
     .toUpperCase();
 
   return (
-    <main className="min-h-[calc(100vh-76px)] bg-[#F7F8FA] px-4 py-8 md:py-12">
-      <div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <main className="min-h-[calc(100vh-76px)] bg-[#f7f8fa] px-4 py-8 sm:py-12">
+      <div className="mx-auto max-w-xl rounded-2xl border border-[#e2e8f0] bg-[#ffffff] shadow-sm p-6 sm:p-8">
         {/* Top Avatar & Identity */}
-        <div className="flex items-center gap-4 border-b border-slate-200 pb-6">
+        <div className="flex items-center gap-4 border-b border-[#e2e8f0] pb-6">
           <div className="relative shrink-0">
             {avatarUrl ? (
               <img
                 src={avatarUrl}
                 alt={user?.name || "Profile"}
-                className="h-16 w-16 rounded-full border border-slate-200 object-cover"
+                className="h-16 w-16 rounded-full border border-[#e2e8f0] object-cover"
               />
             ) : (
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-100 text-lg font-bold text-slate-700">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#f1f3f5] text-lg font-bold text-[#475569]">
                 {initials}
               </div>
             )}
@@ -139,7 +139,7 @@ export default function AccountPage() {
               disabled={uploadingAvatar}
               aria-label="Upload profile photo"
               title="Upload or replace profile photo"
-              className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60"
+              className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border border-[#e2e8f0] bg-[#ffffff] text-[#475569] shadow-sm hover:bg-[#f1f3f5] disabled:opacity-60"
             >
               {uploadingAvatar ? (
                 <Loader2 size={13} className="animate-spin" />
@@ -158,19 +158,19 @@ export default function AccountPage() {
           </div>
 
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold text-slate-900">
+            <h1 className="truncate text-lg font-bold text-[#0f172a]">
               {user?.name || "Your name"}
             </h1>
-            <p className="truncate text-sm text-slate-500">
+            <p className="truncate text-sm text-[#475569]">
               {user?.email || "No email"}
             </p>
           </div>
         </div>
 
         {/* Minimal Profile Form */}
-        <form onSubmit={handleSave} className="mt-2 divide-y divide-slate-100">
+        <form onSubmit={handleSave} className="mt-2 divide-y divide-[#e2e8f0]">
           <div className="flex flex-col gap-1.5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <label htmlFor="profile-name" className="text-sm font-medium text-slate-600">
+            <label htmlFor="profile-name" className="text-sm font-medium text-[#475569]">
               Name
             </label>
             <input
@@ -179,12 +179,12 @@ export default function AccountPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Your name"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 sm:w-64 sm:text-right"
+              className="w-full rounded-lg border border-[#e2e8f0] bg-[#ffffff] px-3 py-2 text-sm text-[#0f172a] outline-none focus:border-[#ffa41c] focus:ring-1 focus:ring-[#ffa41c] sm:w-64 sm:text-right"
             />
           </div>
 
           <div className="flex flex-col gap-1.5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <label htmlFor="profile-email" className="text-sm font-medium text-slate-600">
+            <label htmlFor="profile-email" className="text-sm font-medium text-[#475569]">
               Email account
             </label>
             <input
@@ -192,12 +192,12 @@ export default function AccountPage() {
               type="email"
               value={user?.email || ""}
               readOnly
-              className="w-full cursor-not-allowed rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-sm text-slate-500 outline-none sm:w-64 sm:text-right"
+              className="w-full cursor-not-allowed rounded-lg border border-[#f1f3f5] bg-[#f1f3f5] px-3 py-2 text-sm text-[#475569] outline-none sm:w-64 sm:text-right"
             />
           </div>
 
           <div className="flex flex-col gap-1.5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <label htmlFor="profile-phone" className="text-sm font-medium text-slate-600">
+            <label htmlFor="profile-phone" className="text-sm font-medium text-[#475569]">
               Mobile number
             </label>
             <input
@@ -206,18 +206,18 @@ export default function AccountPage() {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="Add number (98XXXXXXXX)"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 sm:w-64 sm:text-right"
+              className="w-full rounded-lg border border-[#e2e8f0] bg-[#ffffff] px-3 py-2 text-sm text-[#0f172a] outline-none focus:border-[#ffa41c] focus:ring-1 focus:ring-[#ffa41c] sm:w-64 sm:text-right"
             />
           </div>
 
           {error && (
-            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div className="mt-3 rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-sm text-[#991b1b]">
               {error}
             </div>
           )}
 
           {success && (
-            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+            <div className="mt-3 rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-sm text-[#166534]">
               {success}
             </div>
           )}
@@ -226,7 +226,7 @@ export default function AccountPage() {
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
+              className="rounded-lg bg-[#ffa41c] px-5 py-2.5 text-sm font-semibold text-[#0f172a] shadow-sm hover:bg-[#f89912] disabled:opacity-60 transition-colors"
             >
               {saving ? "Saving..." : "Save Changes"}
             </button>

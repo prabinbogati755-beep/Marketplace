@@ -52,12 +52,14 @@ export default function OrderDetailPage() {
     }
   }
 
-  if (loading) return <main className="min-h-screen bg-[#EAEDED]" />;
+  if (loading) return <main className="min-h-screen bg-page" />;
 
   if (error || !order) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#EAEDED]">
-        <p className="text-red-700">{error || "Order not found."}</p>
+      <main className="flex min-h-screen items-center justify-center bg-page">
+        <div className="rounded-[24px] border border-line bg-panel px-6 py-8 text-center">
+          <p className="t-body text-red-600">{error || "Order not found."}</p>
+        </div>
       </main>
     );
   }
@@ -65,21 +67,23 @@ export default function OrderDetailPage() {
   const canCancel = ["pending", "placed", "confirmed"].includes(order.status);
 
   return (
-    <main className="min-h-screen bg-[#EAEDED] py-8">
-      <div className="mx-auto max-w-4xl px-4">
-        <Link to="/cart" className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-600">
+    <main className="min-h-screen bg-page px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl">
+        <Link to="/cart" className="t-label mb-4 inline-flex items-center gap-1.5 hover:opacity-70">
           <ArrowLeft size={16} /> Back to cart
         </Link>
-        <div className="rounded-xl bg-white p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="rounded-[24px] border border-line bg-page p-5 sm:p-7">
+          <div className="mb-1 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold">Order #{order.id}</h1>
-              <p className="text-sm text-slate-500">
+              <h1 className="t-h2">
+                Order #{order.id}
+              </h1>
+              <p className="text-sm text-[#475569]">
                 {order.status} · {order.payment_method?.replace(/_/g, " ")} · payment {order.payment_status || "pending"}
               </p>
             </div>
             {canCancel && (
-              <button type="button" onClick={cancelOrder} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-600">
+              <button type="button" onClick={cancelOrder} className="rounded-lg border border-[#e2e8f0] bg-[#ffffff] px-4 py-2 text-sm font-medium text-red-600 hover:bg-[#fef2f2] hover:border-red-200 transition-colors">
                 Cancel order
               </button>
             )}
@@ -87,19 +91,23 @@ export default function OrderDetailPage() {
 
           <div className="mt-6 grid gap-6 md:grid-cols-2">
             <section>
-              <h2 className="font-bold">Items</h2>
-              <div className="mt-3 space-y-2">
+              <h2 className="font-bold text-[#0f172a] text-sm uppercase tracking-wider">
+                Items
+              </h2>
+              <div className="mt-3 space-y-2 border-t border-[#e2e8f0] pt-3">
                 {order.items?.map((item) => (
-                  <div key={item.id} className="flex justify-between gap-3 border-b pb-2 text-sm">
-                    <span>{item.product_name} × {item.quantity}</span>
-                    <span className="font-semibold">{money(item.line_total)}</span>
+                  <div key={item.id} className="flex justify-between gap-3 border-b border-[#e2e8f0] pb-2 text-sm last:border-0">
+                    <span className="text-[#475569]">{item.product_name} × {item.quantity}</span>
+                    <span className="font-semibold text-[#0f172a]">{money(item.line_total)}</span>
                   </div>
                 ))}
               </div>
             </section>
             <section>
-              <h2 className="font-bold">Delivery</h2>
-              <p className="mt-3 text-sm text-slate-600">
+              <h2 className="font-bold text-[#0f172a] text-sm uppercase tracking-wider">
+                Delivery
+              </h2>
+              <p className="mt-3 text-sm text-[#475569] leading-relaxed">
                 {order.ship_receiver_name}<br />
                 {order.ship_phone}<br />
                 {order.ship_address}
@@ -107,18 +115,20 @@ export default function OrderDetailPage() {
             </section>
           </div>
 
-          <div className="mt-6 flex justify-end gap-6 border-t pt-4">
-            <span>Delivery {money(order.delivery_charge)}</span>
-            <strong>Total {money(order.total)}</strong>
+          <div className="mt-6 flex justify-end gap-6 border-t border-[#e2e8f0] pt-4">
+            <span className="text-[#475569]">Delivery {money(order.delivery_charge)}</span>
+            <strong className="text-[#0f172a]">Total {money(order.total)}</strong>
           </div>
 
           {order.history?.length > 0 && (
             <section className="mt-6">
-              <h2 className="font-bold">Tracking</h2>
+              <h2 className="font-bold text-[#0f172a] text-sm uppercase tracking-wider">
+                Tracking
+              </h2>
               <div className="mt-3 space-y-2">
                 {order.history.map((event) => (
-                  <div key={event.id} className="rounded-lg bg-slate-50 p-3 text-sm">
-                    <strong>{event.status}</strong> · {event.note || ""}
+                  <div key={event.id} className="rounded-lg border border-[#e2e8f0] bg-[#f1f3f5] p-3 text-sm">
+                    <strong className="text-[#0f172a]">{event.status}</strong> · {event.note || ""}
                   </div>
                 ))}
               </div>

@@ -63,9 +63,9 @@ function SimilarProductCard({ product }) {
   return (
     <Link
       to={`/product/${product.id}`}
-      className="group flex h-full min-w-0 items-center gap-2.5 rounded-lg border border-slate-200 bg-white p-2 transition-colors hover:border-amber-400"
+      className="group flex h-full min-w-0 items-center gap-2.5 rounded-lg border border-[#e2e8f0] bg-[#ffffff] p-2 transition-colors hover:border-[#ffa41c]"
     >
-      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-50 p-1">
+      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#f1f3f5] p-1">
         {image && !imageFailed ? (
           <img
             src={image}
@@ -77,13 +77,13 @@ function SimilarProductCard({ product }) {
         ) : (
           <ImageIcon
             aria-hidden="true"
-            className="h-5 w-5 text-slate-300"
+            className="h-5 w-5 text-[#94a3b8]"
           />
         )}
       </div>
 
       <div className="min-w-0 flex-1">
-        <h3 className="line-clamp-2 text-xs font-medium leading-4 text-slate-800 transition-colors group-hover:text-amber-700 sm:text-sm sm:leading-5">
+        <h3 className="line-clamp-2 text-xs font-medium leading-4 text-[#0f172a] transition-colors group-hover:text-[#ffa41c] sm:text-sm sm:leading-5">
           {product.name}
         </h3>
         {formattedPrice && (
@@ -96,7 +96,7 @@ function SimilarProductCard({ product }) {
       <ArrowUpRight
         size={14}
         aria-hidden="true"
-        className="shrink-0 text-slate-400 transition-colors group-hover:text-amber-600"
+        className="shrink-0 text-[#94a3b8] transition-colors group-hover:text-[#f89912]"
       />
     </Link>
   );
@@ -157,8 +157,8 @@ function SimilarProducts({ product }) {
   if (recommendations.length === 0) return null;
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm sm:px-5">
-      <h2 className="mb-2 text-sm font-semibold text-slate-900">
+    <section className="rounded-xl border border-[#e2e8f0] bg-[#ffffff] shadow-sm px-5 py-5">
+      <h2 className="mb-2 text-sm font-semibold text-[#0f172a]">
         You may also like
       </h2>
 
