@@ -55,58 +55,57 @@ function Reviews({ product }) {
   }
 
   return (
-    <div className="bg-white rounded-xl shadow p-6">
+    <div className="rounded-xl border border-[#e2e8f0] bg-[#ffffff] shadow-sm p-5">
 
-      <h2 className="text-2xl font-bold mb-5">
+      <h2 className="text-[#0f172a] font-bold text-xl mb-5">
         {t("customerReviews")}
       </h2>
 
       {product.reviews.length === 0 ? (
-        <p>{t("noReviews")}</p>
+        <p className="text-[#475569]">{t("noReviews")}</p>
       ) : (
 
         product.reviews.map((review, index) => (
 
           <div
             key={index}
-            className="border-b py-4"
+            className="border-b border-[#e2e8f0] py-4 last:border-0"
           >
 
-            <h3 className="font-bold">
+            <h3 className="font-semibold text-[#0f172a]">
               {review.reviewer_name}
             </h3>
 
-            <p>
+            <p className="text-[#f59e0b]">
               ⭐ {review.rating}/5
             </p>
 
-            <p className="text-gray-600">
+            <p className="mt-1 text-sm text-[#475569]">
               {review.review_text}
             </p>
 
           </div>
 
         ))
-
       )}
 
-      {message && <p className="mt-4 text-sm text-blue-700">{message}</p>}
+      {message && <p className="mt-4 text-sm text-[#ffa41c]">{message}</p>}
       {token ? (
-        <form onSubmit={submitReview} className="mt-5 space-y-3 border-t pt-4">
+        <form onSubmit={submitReview} className="mt-5 space-y-3 border-t border-[#e2e8f0] pt-4">
           <div>
-            <label className="mr-2 text-sm font-semibold">Rating</label>
-            <select value={rating} onChange={(e) => setRating(e.target.value)} className="rounded border p-1">
+            <label className="mr-2 text-sm font-semibold text-[#0f172a]">Rating</label>
+            <select value={rating} onChange={(e) => setRating(e.target.value)} className="rounded-lg border border-[#e2e8f0] bg-[#ffffff] px-2 py-1 text-sm text-[#0f172a] outline-none focus:border-[#ffa41c]">
               {[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </div>
-          <textarea required minLength={3} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-lg border p-2" placeholder="Write a review" />
+          <textarea required minLength={3} value={text} onChange={(e) => setText(e.target.value)} className="w-full rounded-lg border border-[#e2e8f0] bg-[#ffffff] p-2 text-sm text-[#0f172a] outline-none focus:border-[#ffa41c]" placeholder="Write a review" />
           <div className="flex gap-3">
-            <button type="submit" className="rounded-lg bg-[#FFA41C] px-4 py-2 font-semibold">Submit review</button>
-            <button type="button" onClick={reportProduct} className="rounded-lg border px-4 py-2">Report product</button>
+            <button type="submit" className="rounded-xl bg-[#ffa41c] px-4 py-2 font-semibold text-[#0f172a] shadow-sm hover:bg-[#f89912]">Submit review</button>
+            <button type="button" onClick={reportProduct} className="rounded-xl border border-[#e2e8f0] bg-[#ffffff] px-4 py-2 font-semibold text-[#475569] hover:bg-[#f1f3f5]">Report product</button>
           </div>
         </form>
       ) : (
-        <button type="button" onClick={() => requireAuth(null, "Please sign in to review.")} className="mt-5 text-sm font-semibold text-blue-700">
+        <button type="button" onClick={() => requireAuth(null, "Please sign in to review.")} className="mt-5 text-sm font-semibold text-[#ffa41c] underline decoration-2 decoration-[#ffa41c]/30 hover:decoration-[#ffa41c]">
           Sign in to review or report
         </button>
       )}

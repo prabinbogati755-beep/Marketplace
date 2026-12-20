@@ -51,16 +51,16 @@ export default function PaymentPage() {
     };
   }, [token]);
 
-  if (authLoading) return <main className="min-h-screen bg-[#EAEDED]" />;
+  if (authLoading) return <main className="min-h-screen bg-page" />;
 
   if (!user) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#EAEDED] px-4 text-center">
-        <p className="text-slate-700">Please sign in to check out.</p>
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-page px-4 text-center">
+        <p className="t-body">Please sign in to check out.</p>
         <button
           type="button"
           onClick={() => requireAuth(null, "Please sign in to check out.")}
-          className="rounded-xl bg-yellow-400 px-7 py-3 font-semibold text-black"
+          className="btn"
         >
           Sign in
         </button>
@@ -107,30 +107,30 @@ export default function PaymentPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#EAEDED] py-8">
-      <div className="mx-auto w-full max-w-4xl px-4">
-        <Link to="/cart" className="mb-4 inline-flex items-center gap-1.5 text-sm text-slate-600">
+    <main className="min-h-screen bg-[#f7f8fa] py-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-4xl">
+        <Link to="/cart" className="mb-6 inline-flex items-center gap-1.5 text-sm text-[#475569] hover:text-[#0f172a]">
           <ArrowLeft size={16} /> Back to cart
         </Link>
-        <h1 className="mb-5 text-2xl font-bold text-slate-900">Checkout</h1>
+        <h1 className="mb-6 text-[#0f172a] font-bold text-2xl tracking-tight">Checkout</h1>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="mb-4 rounded-xl border border-[#fecaca] bg-[#fef2f2] px-4 py-3 text-sm text-[#991b1b]">
             {error}
           </div>
         )}
 
         {loading ? (
-          <div className="h-32 animate-pulse rounded-xl bg-white/70" />
+          <div className="h-40 animate-pulse rounded-xl bg-[#ffffff]/60" />
         ) : (
           <div className="grid gap-6 md:grid-cols-[1fr_320px]">
             <div className="space-y-5">
-              <section className="rounded-xl bg-white p-5">
-                <h2 className="font-bold text-slate-900">Delivery address</h2>
+              <section className="rounded-xl border border-[#e2e8f0] bg-[#ffffff] p-5 shadow-sm">
+                <h2 className="font-bold text-[#0f172a]">Delivery address</h2>
                 {addresses.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-600">
+                  <p className="mt-3 text-sm text-[#475569]">
                     No addresses found.{" "}
-                    <Link to="/account" className="font-semibold text-blue-700 underline">
+                    <Link to="/account" className="font-semibold text-[#ffa41c] underline decoration-2 decoration-[#ffa41c]/30 hover:decoration-[#ffa41c]">
                       Add an address
                     </Link>
                   </p>
@@ -141,8 +141,8 @@ export default function PaymentPage() {
                         key={address.id}
                         className={`flex cursor-pointer gap-3 rounded-lg border p-3 ${
                           String(addressId) === String(address.id)
-                            ? "border-[#FFA41C]"
-                            : "border-slate-200"
+                            ? "border-[#ffa41c] bg-[#fff7e6]"
+                            : "border-[#e2e8f0]"
                         }`}
                       >
                         <input
@@ -152,9 +152,9 @@ export default function PaymentPage() {
                           checked={String(addressId) === String(address.id)}
                           onChange={() => setAddressId(String(address.id))}
                         />
-                        <MapPin size={18} className="mt-0.5 shrink-0 text-slate-500" />
+                        <MapPin size={18} className="mt-0.5 shrink-0 text-[#475569]" />
                         <span className="text-sm">
-                          <strong>{address.receiver_name}</strong> · {address.phone}
+                          <strong className="text-[#0f172a]">{address.receiver_name}</strong> · {address.phone}
                           <br />
                           {address.address}
                           {address.landmark ? `, ${address.landmark}` : ""}
@@ -165,13 +165,13 @@ export default function PaymentPage() {
                 )}
               </section>
 
-              <section className="rounded-xl bg-white p-5">
-                <h2 className="font-bold text-slate-900">Payment method</h2>
-                <div className="mt-3 flex items-center gap-3 rounded-lg border-2 border-[#FFA41C] p-4">
+              <section className="rounded-xl border border-[#e2e8f0] bg-[#ffffff] p-5 shadow-sm">
+                <h2 className="font-bold text-[#0f172a]">Payment method</h2>
+                <div className="mt-3 flex items-center gap-3 rounded-xl border-2 border-[#ffa41c] p-4 bg-[#fff7e6]">
                   <Banknote className="text-amber-700" />
                   <div>
-                    <p className="font-semibold">Cash on Delivery</p>
-                    <p className="text-sm text-slate-500">
+                    <p className="font-bold text-[#0f172a]">Cash on Delivery</p>
+                    <p className="text-sm text-[#475569]">
                       Pay when the order is delivered. No online payment is required.
                     </p>
                   </div>
@@ -179,27 +179,27 @@ export default function PaymentPage() {
               </section>
             </div>
 
-            <aside className="h-fit rounded-xl bg-white p-5">
-              <h2 className="font-bold text-slate-900">Order summary</h2>
+            <aside className="h-fit rounded-xl border border-[#e2e8f0] bg-[#ffffff] p-5 shadow-sm">
+              <h2 className="font-bold text-[#0f172a]">Order summary</h2>
               <div className="mt-4 space-y-2 text-sm">
-                <div className="flex justify-between">
+                <div className="flex justify-between text-[#475569]">
                   <span>Items ({cart.total_items})</span>
                   <span>{money(cart.subtotal)}</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between text-[#475569]">
                   <span>Delivery</span>
                   <span>{money(cart.delivery_charge)}</span>
                 </div>
-                <div className="flex justify-between border-t pt-3 text-lg font-bold">
-                  <span>Total</span>
-                  <span>{money(cart.total)}</span>
+                <div className="flex justify-between border-t border-[#e2e8f0] pt-3 text-lg font-bold">
+                  <span className="text-[#0f172a]">Total</span>
+                  <span className="text-[#0f172a]">{money(cart.total)}</span>
                 </div>
               </div>
               <button
                 type="button"
                 disabled={submitting || cart.items.length === 0}
                 onClick={placeCodOrder}
-                className="mt-5 w-full rounded-xl bg-[#FFA41C] px-4 py-3 font-semibold text-slate-900 disabled:opacity-50"
+                className="mt-5 w-full rounded-xl bg-[#ffa41c] px-4 py-3 font-bold text-[#0f172a] shadow-sm disabled:opacity-60 hover:bg-[#f89912] transition-colors"
               >
                 {submitting ? "Placing order..." : "Place COD order"}
               </button>

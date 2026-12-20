@@ -17,10 +17,10 @@ export default function DashboardShell({
   }
 
   return (
-    <main className="min-h-[calc(100vh-120px)] bg-slate-100">
+    <main className="min-h-[calc(100vh-120px)] bg-page">
       <div className="flex">
         <aside
-          className={`${mobileOpen ? "translate-x-0" : "-translate-x-full"} fixed inset-y-0 left-0 z-40 w-64 bg-[#131921] text-white transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0`}
+          className={`${mobileOpen ? "translate-x-0" : "-translate-x-full"} fixed inset-y-0 left-0 z-40 w-64 bg-[#111111] text-white transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0`}
         >
           <div className="flex h-16 items-center justify-between border-b border-slate-700 px-4">
             <div>
@@ -65,16 +65,16 @@ export default function DashboardShell({
         ) : null}
 
         <div className="min-w-0 flex-1">
-          <header className="flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 md:px-6">
+          <header className="flex h-16 items-center gap-3 border-b border-line bg-page px-4 md:px-6">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="rounded border border-slate-300 p-2 text-slate-700 hover:bg-slate-50 md:hidden"
+              className="rounded border border-line p-2 text-ink hover:bg-surface md:hidden"
               aria-label="Open menu"
             >
               <Menu size={20} />
             </button>
-            <h1 className="text-lg font-semibold text-slate-900">{title}</h1>
+            <h1 className="t-h3">{title}</h1>
           </header>
           <div className="p-4 md:p-6">{children}</div>
         </div>

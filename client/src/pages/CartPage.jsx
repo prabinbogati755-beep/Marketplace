@@ -88,23 +88,23 @@ export default function CartPage() {
   }
 
   if (authLoading) {
-    return <main className="min-h-screen bg-[#EAEDED]" />;
+    return <main className="min-h-screen bg-[#f7f8fa]" />;
   }
 
   if (!user) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#EAEDED] px-4 text-center">
-        <span className="grid h-20 w-20 place-items-center rounded-full bg-white shadow-sm">
-          <ShoppingCart size={34} className="text-slate-400" />
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#f7f8fa] px-4 text-center">
+        <span className="grid h-20 w-20 place-items-center rounded-full bg-[#ffffff] shadow-sm">
+          <ShoppingCart size={34} className="text-[#94a3b8]" />
         </span>
-        <p className="text-lg font-semibold text-slate-900">
+        <p className="text-lg font-bold text-[#0f172a]">
           {t("signInToSeeCart")}
         </p>
-        <p className="-mt-2 text-sm text-slate-500">{t("signInCartSub")}</p>
+        <p className="-mt-2 text-sm text-[#475569]">{t("signInCartSub")}</p>
         <button
           type="button"
           onClick={() => requireAuth(null, t("cartLoginMessage"))}
-          className="rounded-xl bg-yellow-400 px-7 py-3 font-semibold text-black shadow-lg shadow-yellow-400/30 transition hover:bg-yellow-300 active:scale-[0.97]"
+          className="rounded-xl bg-[#ffa41c] px-7 py-3 font-bold text-[#0f172a] shadow-lg shadow-[#ffa41c]/30 transition hover:bg-[#f89912] active:scale-[0.97]"
         >
           {t("signIn")}
         </button>
@@ -113,10 +113,10 @@ export default function CartPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#EAEDED] py-8">
-      <div className="mx-auto w-full max-w-6xl px-4">
-        <div className="mb-5 flex items-baseline justify-between">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+    <main className="min-h-screen bg-[#f7f8fa] py-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-6xl">
+        <div className="mb-6 flex items-baseline justify-between">
+          <h1 className="text-[#0f172a] font-bold text-2xl tracking-tight">
             {t("yourCart")}
           </h1>
           {cart.items.length > 0 && (
@@ -125,14 +125,14 @@ export default function CartPage() {
                 type="button"
                 disabled={clearing}
                 onClick={clear}
-                className="text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-50"
+                className="text-sm font-medium text-[#b91c1c] hover:text-[#991b1b] disabled:opacity-50 underline decoration-2 decoration-[#fecaca]/40"
               >
                 Clear cart
               </button>
               <button
                 type="button"
                 onClick={() => navigate("/checkout")}
-                className="rounded-xl bg-[#FFA41C] px-5 py-2 text-sm font-semibold text-slate-900"
+                className="rounded-xl bg-[#ffa41c] px-5 py-2 text-sm font-bold text-[#0f172a] shadow-sm hover:bg-[#f89912] transition-colors"
               >
                 Proceed to checkout
               </button>
@@ -141,7 +141,7 @@ export default function CartPage() {
         </div>
 
         {error && (
-          <div className="mb-5 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="mb-6 flex items-center justify-between rounded-xl border border-[#fecaca] bg-[#fef2f2] px-4 py-3 text-sm text-[#991b1b]">
             <span>{error}</span>
             <button type="button" onClick={refresh} className="font-semibold underline">
               Retry
@@ -150,23 +150,23 @@ export default function CartPage() {
         )}
 
         {loading && cart.items.length === 0 ? (
-          <div className="grid gap-4">
+          <div className="grid gap-4 p-4 sm:p-0">
             {[0, 1].map((item) => (
-              <div key={item} className="h-32 animate-pulse rounded-xl bg-white/70" />
+              <div key={item} className="h-40 animate-pulse rounded-xl bg-[#ffffff]/60" />
             ))}
           </div>
         ) : cart.items.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-            <ShoppingBag size={40} className="mx-auto text-slate-300" />
-            <h3 className="mt-3 font-semibold text-slate-900">
+          <div className="rounded-2xl border border-dashed border-[#e2e8f0] bg-[#ffffff] px-6 py-20 text-center shadow-sm">
+            <ShoppingBag size={40} className="mx-auto text-[#94a3b8]" />
+            <h3 className="mt-3 font-bold text-[#0f172a]">
               {t("cartEmptyTitle")}
             </h3>
-            <p className="mx-auto mb-5 mt-1 max-w-sm text-sm text-slate-500">
+            <p className="mx-auto mb-6 mt-1 max-w-sm text-sm text-[#475569]">
               {t("cartEmptyHint")}
             </p>
             <Link
               to="/home"
-              className="inline-block rounded-xl bg-[#FFA41C] px-6 py-3 text-sm font-semibold text-slate-900 transition hover:bg-[#F89912] active:scale-[0.97]"
+              className="inline-block rounded-xl bg-[#ffa41c] px-6 py-3 text-sm font-bold text-[#0f172a] shadow-sm hover:bg-[#f89912] active:scale-[0.97] transition-colors"
             >
               {t("browseProducts")}
             </Link>
@@ -180,45 +180,45 @@ export default function CartPage() {
                 return (
                   <article
                     key={item.id}
-                    className="flex gap-4 rounded-xl bg-white p-4 shadow-sm"
+                    className="flex gap-4 rounded-xl border border-[#e2e8f0] bg-[#ffffff] p-4 shadow-sm"
                   >
-                    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                    <div className="h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-[#f1f3f5]">
                       {image ? (
                         <img src={image} alt="" className="h-full w-full object-contain" />
                       ) : null}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h2 className="font-semibold text-slate-900">{item.name}</h2>
+                      <h2 className="font-bold text-[#0f172a]">{item.name}</h2>
                       {item.brand && (
-                        <p className="text-sm text-slate-500">{item.brand}</p>
+                        <p className="text-sm text-[#475569]">{item.brand}</p>
                       )}
-                      <p className="mt-1 font-semibold text-slate-800">
+                      <p className="mt-1 font-bold text-[#0f172a]">
                         {money(item.price)}
                       </p>
                       {!item.available && (
-                        <p className="mt-1 text-xs font-medium text-red-600">
+                        <p className="mt-1 text-xs font-medium text-[#b91c1c]">
                           Currently unavailable
                         </p>
                       )}
                       <div className="mt-3 flex items-center justify-between gap-3">
-                        <div className="inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-slate-300">
+                        <div className="inline-flex h-9 items-stretch overflow-hidden rounded-lg border border-[#e2e8f0] bg-[#ffffff]">
                           <button
                             type="button"
                             disabled={busy || item.quantity <= 1}
                             onClick={() => changeQuantity(item, item.quantity - 1)}
-                            className="flex w-9 items-center justify-center hover:bg-slate-50 disabled:opacity-40"
+                            className="flex w-9 items-center justify-center hover:bg-[#f1f3f5] disabled:opacity-40"
                             aria-label="Decrease quantity"
                           >
                             <Minus size={14} />
                           </button>
-                          <span className="flex min-w-10 items-center justify-center border-x border-slate-300 text-sm">
+                          <span className="flex min-w-10 items-center justify-center border-x border-[#e2e8f0] text-sm">
                             {item.quantity}
                           </span>
                           <button
                             type="button"
                             disabled={busy || item.quantity >= 100}
                             onClick={() => changeQuantity(item, item.quantity + 1)}
-                            className="flex w-9 items-center justify-center hover:bg-slate-50 disabled:opacity-40"
+                            className="flex w-9 items-center justify-center hover:bg-[#f1f3f5] disabled:opacity-40"
                             aria-label="Increase quantity"
                           >
                             <Plus size={14} />
@@ -228,7 +228,7 @@ export default function CartPage() {
                           type="button"
                           disabled={busy}
                           onClick={() => remove(item.product_id)}
-                          className="flex items-center gap-1 text-sm font-medium text-red-600 disabled:opacity-50"
+                          className="flex items-center gap-1 text-sm font-medium text-[#b91c1c] disabled:opacity-50"
                         >
                           <Trash2 size={15} />
                           Remove
@@ -240,21 +240,21 @@ export default function CartPage() {
               })}
             </div>
 
-            <aside className="rounded-xl bg-white p-5 shadow-sm">
-              <h2 className="font-bold text-slate-900">Order summary</h2>
+            <aside className="rounded-xl border border-[#e2e8f0] bg-[#ffffff] p-5 shadow-sm sticky top-6">
+              <h2 className="font-bold text-[#0f172a]">Order summary</h2>
               <div className="mt-4 space-y-2 text-sm">
-                <div className="flex justify-between text-slate-600">
+                <div className="flex justify-between text-[#475569]">
                   <span>Items ({cart.total_items})</span>
                   <span>{money(cart.subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600">
+                <div className="flex justify-between text-[#475569]">
                   <span>Delivery</span>
                   <span>{money(cart.delivery_charge)}</span>
                 </div>
               </div>
-              <div className="mt-4 flex justify-between border-t border-slate-200 pt-4 text-lg font-bold">
-                <span>Total</span>
-                <span>{money(cart.total)}</span>
+              <div className="mt-4 flex justify-between border-t border-[#e2e8f0] pt-4 text-lg font-bold">
+                <span className="text-[#0f172a]">Total</span>
+                <span className="text-[#0f172a]">{money(cart.total)}</span>
               </div>
             </aside>
           </div>
@@ -262,21 +262,21 @@ export default function CartPage() {
 
         {orders.length > 0 && (
           <section className="mt-10">
-            <h2 className="mb-4 text-xl font-bold text-slate-900">My orders</h2>
+            <h2 className="mb-4 font-bold text-[#0f172a] text-xl">My orders</h2>
             <div className="grid gap-3">
               {orders.map((order) => (
                 <Link
                   key={order.id}
                   to={`/orders/${order.id}`}
-                  className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm"
+                  className="flex items-center justify-between rounded-xl border border-[#e2e8f0] bg-[#ffffff] p-4 shadow-sm"
                 >
                   <div>
-                    <p className="font-semibold text-slate-900">Order #{order.id}</p>
-                    <p className="text-sm text-slate-500">
+                    <p className="font-bold text-[#0f172a]">Order #{order.id}</p>
+                    <p className="text-sm text-[#475569]">
                       {order.status} · {order.payment_method?.replace(/_/g, " ") || "Cash on Delivery"}
                     </p>
                   </div>
-                  <span className="font-bold text-slate-900">{money(order.total)}</span>
+                  <span className="font-bold text-[#0f172a]">{money(order.total)}</span>
                 </Link>
               ))}
             </div>
