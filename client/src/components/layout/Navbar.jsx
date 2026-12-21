@@ -7,7 +7,11 @@ import {
   Heart,
   Languages,
   Store,
+  Mail,
+  MapPin,
+  Phone,
   Headphones,
+  KeyRound,
   X,
 } from "lucide-react";
 
@@ -16,6 +20,7 @@ import { useCart } from "../../hooks/useCart";
 import { useWishlist } from "../../hooks/useWishlist";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useToast } from "../../hooks/useToast";
+import { useCustomerActionBlocker } from "../../hooks/useCustomerActionBlocker";
 
 // Resolve product image assets for wishlist items.
 const wishlistAssetImages = import.meta.glob(
@@ -114,24 +119,117 @@ function Navbar() {
   const [sellerModalOpen, setSellerModalOpen] = useState(false);
   const [sellerForm, setSellerForm] = useState({
     store_name: "",
-    store_description: "",
     contact_email: "",
     contact_phone: "",
     business_address: "",
   });
   const [sellerSubmitting, setSellerSubmitting] = useState(false);
+  const [sellerStatusLoading, setSellerStatusLoading] = useState(false);
+  const [sellerStatusError, setSellerStatusError] = useState("");
+  const [sellerSetupPassword, setSellerSetupPassword] = useState("");
+  const [sellerSetupConfirm, setSellerSetupConfirm] = useState("");
+  const [sellerSetupSubmitting, setSellerSetupSubmitting] = useState(false);
+  const [sellerSetupError, setSellerSetupError] = useState("");
 
   const wishRef = useRef(null);
   const navigate = useNavigate();
 
-  const { user, seller, token, logout, requireAuth } = useAuth();
+  const { user, seller, token, logout, requireAuth, openProfile, updateSeller } = useAuth();
   const { pendingCount } = useCart();
   const { items: wishItems, remove: removeWish } = useWishlist();
-  const { showToast } = useToast();
+  const toast = useToast();
+  const blockCustomerAction = useCustomerActionBlocker();
 
   const { language, setLanguage, t } = useLanguage();
 
   const [catalogProducts, setCatalogProducts] = useState([]);
+
+  useEffect(() => {
+    if (!sellerModalOpen || !user || !token) return undefined;
+    let active = true;
+
+    fetch("/api/auth/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Could not refresh seller status.");
+        if (active) updateSeller(data.seller || null);
+      })
+      .catch((error) => {
+        if (active) setSellerStatusError(error.message);
+      })
+      .finally(() => {
+        if (active) setSellerStatusLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [sellerModalOpen, token, user, updateSeller]);
+
+  function openSellerApplication() {
+    setSellerStatusLoading(true);
+    setSellerStatusError("");
+    setSellerSetupPassword("");
+    setSellerSetupConfirm("");
+    setSellerSetupError("");
+    setSellerModalOpen(true);
+  }
+
+  async function handleSellerPasswordSetup(event) {
+    event.preventDefault();
+    setSellerSetupError("");
+    if (sellerSetupPassword !== sellerSetupConfirm) {
+      setSellerSetupError("Passwords do not match.");
+      return;
+    }
+
+    setSellerSetupSubmitting(true);
+    try {
+      const response = await fetch("/api/seller/setup-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ password: sellerSetupPassword }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Could not save your seller password.");
+
+      updateSeller({
+        ...seller,
+        seller_login_id: data.seller_id,
+        password_setup_pending: false,
+      });
+      setSellerSetupPassword("");
+      setSellerSetupConfirm("");
+      toast("Seller password saved. You can now sign in with your Seller ID.", "success");
+    } catch (error) {
+      setSellerSetupError(error.message);
+    } finally {
+      setSellerSetupSubmitting(false);
+    }
+  }
+
+  function handleBecomeSeller() {
+    if (user?.role === "seller") {
+      navigate("/seller/products");
+      return;
+    }
+    if (user?.role === "admin") {
+      blockCustomerAction(
+        "Seller applications are not available to admin accounts."
+      );
+      return;
+    }
+    if (user) {
+      openSellerApplication();
+      return;
+    }
+    requireAuth(openSellerApplication, t("sellerLoginMessage"));
+  }
 
   // Load product data for wishlist image fallback.
   useEffect(() => {
@@ -291,27 +389,22 @@ function Navbar() {
         {/* RIGHT: Become Seller, Support, Wishlist, Account and Cart */}
         <div className="flex shrink-0 items-center gap-2 sm:gap-3 md:gap-4">
           {/* Become Seller */}
-          <button
-            type="button"
-            onClick={() => {
-              if (user?.role === "seller" || seller?.status === "approved") {
-                navigate("/seller/products");
-                return;
-              }
-              requireAuth(() => {
-                setSellerForm((prev) => ({
-                  ...prev,
-                  contact_email: user?.email || prev.contact_email,
-                  contact_phone: user?.phone || prev.contact_phone,
-                }));
-                setSellerModalOpen(true);
-              }, t("sellerLoginMessage"));
-            }}
-            className="hidden items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/10 sm:inline-flex md:text-sm"
-          >
-            <Store size={16} className="text-orange-400" />
-            <span>{t("becomeSeller")}</span>
-          </button>
+          {(!user || user.role === "customer") && (
+            <button
+              type="button"
+              onClick={handleBecomeSeller}
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/10 sm:inline-flex md:text-sm"
+            >
+              <Store size={16} className="text-orange-400" />
+              <span>
+                {seller?.status === "pending"
+                  ? "Application Status"
+                  : seller?.status === "approved"
+                    ? seller.password_setup_pending ? "Finish Seller Setup" : "Seller Login"
+                    : t("becomeSeller")}
+              </span>
+            </button>
+          )}
 
           {/* Support */}
           <button
@@ -329,12 +422,20 @@ function Navbar() {
               type="button"
               aria-label={t("wishlist")}
               aria-expanded={wishOpen}
-              onClick={() =>
+              onClick={() => {
+                if (
+                  blockCustomerAction(
+                    "Wishlists are only available to customer accounts."
+                  )
+                ) {
+                  setWishOpen(false);
+                  return;
+                }
                 requireAuth(
                   () => setWishOpen((open) => !open),
                   t("wishlistLoginMessage")
-                )
-              }
+                );
+              }}
               className="relative block hover:text-red-400"
             >
               <Heart
@@ -358,7 +459,7 @@ function Navbar() {
               )}
             </button>
 
-            {wishOpen && (
+            {wishOpen && user?.role === "customer" && (
               <div className="absolute right-0 top-full z-[9000] mt-3 w-80 overflow-hidden rounded-xl bg-white text-slate-900 shadow-2xl ring-1 ring-black/10">
                 <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
                   <p className="font-semibold">
@@ -443,9 +544,16 @@ function Navbar() {
 
                           <button
                             type="button"
-                            onClick={() =>
-                              removeWish(item.id)
-                            }
+                            onClick={() => {
+                              if (
+                                blockCustomerAction(
+                                  "Wishlists are only available to customer accounts."
+                                )
+                              ) {
+                                return;
+                              }
+                              removeWish(item.id);
+                            }}
                             aria-label={t("removeFromWishlist", {
                               name: item.name,
                             })}
@@ -467,7 +575,7 @@ function Navbar() {
             <div className="flex items-center gap-2 md:gap-3">
               <button
                 type="button"
-                onClick={() => navigate("/account")}
+                onClick={openProfile}
                 className="flex items-center gap-2 whitespace-nowrap rounded-full px-2 py-1 text-sm hover:bg-white/10"
               >
                 {user.avatar_url ? (
@@ -494,7 +602,7 @@ function Navbar() {
                   Admin
                 </button>
               )}
-              {(user.role === "seller" || seller?.status === "approved") && (
+              {user.role === "seller" && (
                 <button
                   type="button"
                   onClick={() => navigate("/seller/products")}
@@ -506,7 +614,10 @@ function Navbar() {
 
               <button
                 type="button"
-                onClick={logout}
+                onClick={() => {
+                  logout();
+                  navigate("/");
+                }}
                 className="rounded-full bg-yellow-400 px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-yellow-300 md:text-sm"
               >
                 {t("logout")}
@@ -529,12 +640,19 @@ function Navbar() {
             type="button"
             aria-label={t("shoppingCart")}
             className="relative"
-            onClick={() =>
+            onClick={() => {
+              if (
+                blockCustomerAction(
+                  "Cart and checkout are only available to customer accounts."
+                )
+              ) {
+                return;
+              }
               requireAuth(
                 () => navigate("/cart"),
                 t("cartLoginMessage")
-              )
-            }
+              );
+            }}
           >
             <ShoppingCart size={26} />
 
@@ -548,20 +666,22 @@ function Navbar() {
 
         {/* Mobile quick links for Become Seller & Support */}
         <div className="order-4 flex basis-full items-center justify-end gap-4 border-t border-white/10 pt-2 text-xs sm:hidden">
-          <button
-            type="button"
-            onClick={() => {
-              if (user?.role === "seller" || seller?.status === "approved") {
-                navigate("/seller/products");
-                return;
-              }
-              requireAuth(() => setSellerModalOpen(true), t("sellerLoginMessage"));
-            }}
-            className="inline-flex items-center gap-1 text-slate-200 hover:text-orange-400"
-          >
-            <Store size={14} className="text-orange-400" />
-            <span>{t("becomeSeller")}</span>
-          </button>
+          {(!user || user.role === "customer") && (
+            <button
+              type="button"
+              onClick={handleBecomeSeller}
+              className="inline-flex items-center gap-1 text-slate-200 hover:text-orange-400"
+            >
+              <Store size={14} className="text-orange-400" />
+              <span>
+                {seller?.status === "pending"
+                  ? "Application Status"
+                  : seller?.status === "approved"
+                    ? seller.password_setup_pending ? "Finish Seller Setup" : "Seller Login"
+                    : t("becomeSeller")}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setSupportOpen(true)}
@@ -605,6 +725,13 @@ function Navbar() {
                   type="button"
                   onClick={() => {
                     setSupportOpen(false);
+                    if (
+                      blockCustomerAction(
+                        "Orders and checkout are only available to customer accounts."
+                      )
+                    ) {
+                      return;
+                    }
                     navigate("/cart");
                   }}
                   className="w-full rounded-lg bg-[#131921] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
@@ -620,31 +747,103 @@ function Navbar() {
       {/* Become Seller Modal */}
       {sellerModalOpen && (
         <div
-          className="fixed inset-0 z-[9500] flex items-center justify-center bg-black/50 p-4"
+          className="seller-apply-overlay"
           onClick={() => setSellerModalOpen(false)}
         >
-          <div
-            className="w-full max-w-md rounded-xl bg-white p-6 text-slate-900 shadow-2xl"
+          <section
+            className="seller-apply-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="seller-apply-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h2 className="text-lg font-bold">Become a BuyWise Seller</h2>
-              <button
-                type="button"
-                onClick={() => setSellerModalOpen(false)}
-                aria-label="Close seller application modal"
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            {seller?.status === "pending" ? (
-              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                Your seller application for <strong>{seller.store_name}</strong> is currently pending admin review.
+            <button
+              type="button"
+              onClick={() => setSellerModalOpen(false)}
+              aria-label="Close seller application"
+              className="seller-apply-close"
+            >
+              <X size={20} />
+            </button>
+            <p className="t-label seller-apply-brand">BuyWise</p>
+            <h2 id="seller-apply-title" className="seller-apply-title">
+              Become a BuyWise seller
+            </h2>
+            {sellerStatusLoading ? (
+              <p className="seller-apply-pending">Checking your application status...</p>
+            ) : sellerStatusError ? (
+              <p className="seller-apply-pending" role="alert">{sellerStatusError}</p>
+            ) : seller?.status === "pending" ? (
+              <p className="seller-apply-pending">
+                Your application for {seller.store_name} is pending review.
+              </p>
+            ) : seller?.status === "approved" && seller.password_setup_pending ? (
+              <form className="seller-apply-form" onSubmit={handleSellerPasswordSetup}>
+                <p className="seller-apply-pending">
+                  Your application is approved. Your Seller ID is{" "}
+                  <strong>{seller.seller_login_id}</strong>. Choose a separate password to finish setup.
+                </p>
+                <label className="seller-apply-field">
+                  <KeyRound size={18} aria-hidden="true" />
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    maxLength={128}
+                    required
+                    value={sellerSetupPassword}
+                    onChange={(event) => setSellerSetupPassword(event.target.value)}
+                    placeholder="Choose a password (8+ characters)"
+                  />
+                </label>
+                <label className="seller-apply-field">
+                  <KeyRound size={18} aria-hidden="true" />
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    maxLength={128}
+                    required
+                    value={sellerSetupConfirm}
+                    onChange={(event) => setSellerSetupConfirm(event.target.value)}
+                    placeholder="Confirm password"
+                  />
+                </label>
+                {sellerSetupError && (
+                  <p className="seller-apply-pending" role="alert">{sellerSetupError}</p>
+                )}
+                <p className="seller-apply-note">
+                  Choose a unique password. Do not use your contact phone number.
+                </p>
+                <button
+                  type="submit"
+                  disabled={sellerSetupSubmitting}
+                  className="btn-outline seller-apply-submit"
+                >
+                  {sellerSetupSubmitting ? "Saving..." : "Save seller password"}
+                </button>
+              </form>
+            ) : seller?.status === "approved" ? (
+              <div className="space-y-4">
+                <p className="seller-apply-pending">
+                  Seller setup is complete. Sign out, then log in with Seller ID{" "}
+                  <strong>{seller.seller_login_id}</strong> and the password you chose.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSellerModalOpen(false);
+                    logout();
+                    navigate("/");
+                  }}
+                  className="btn-outline seller-apply-submit"
+                >
+                  Sign in as seller
+                </button>
               </div>
             ) : (
               <form
-                className="mt-4 space-y-3"
+                className="seller-apply-form"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setSellerSubmitting(true);
@@ -655,69 +854,82 @@ function Navbar() {
                         "Content-Type": "application/json",
                         Authorization: `Bearer ${token}`,
                       },
-                      body: JSON.stringify(sellerForm),
+                      body: JSON.stringify({
+                        ...sellerForm,
+                        contact_email: sellerForm.contact_email || user?.email || "",
+                        contact_phone: sellerForm.contact_phone || user?.phone || "",
+                      }),
                     });
                     const data = await res.json().catch(() => ({}));
                     if (!res.ok) throw new Error(data.message || "Application failed.");
-                    showToast("Seller application submitted for review.", "success");
+                    updateSeller(data);
+                    toast("Seller application submitted for review.", "success");
                     setSellerModalOpen(false);
                   } catch (err) {
-                    showToast(err.message, "error");
+                    toast(err.message, "error");
                   } finally {
                     setSellerSubmitting(false);
                   }
                 }}
               >
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600">Store name</label>
+                <label className="seller-apply-field">
+                  <Store size={18} aria-hidden="true" />
                   <input
                     required
                     value={sellerForm.store_name}
                     onChange={(e) => setSellerForm({ ...sellerForm, store_name: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                    placeholder="e.g. Kathmandu Tech Hub"
+                    placeholder="Store name"
+                    maxLength={120}
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600">Contact email</label>
+                </label>
+                <label className="seller-apply-field">
+                  <Mail size={18} aria-hidden="true" />
                   <input
                     type="email"
                     required
-                    value={sellerForm.contact_email}
+                    value={sellerForm.contact_email || user?.email || ""}
                     onChange={(e) => setSellerForm({ ...sellerForm, contact_email: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                    placeholder="Contact email"
+                    autoComplete="email"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600">Contact phone</label>
+                </label>
+                <label className="seller-apply-field">
+                  <Phone size={18} aria-hidden="true" />
                   <input
+                    type="tel"
+                    inputMode="tel"
                     required
-                    value={sellerForm.contact_phone}
+                    value={sellerForm.contact_phone || user?.phone || ""}
                     onChange={(e) => setSellerForm({ ...sellerForm, contact_phone: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                    placeholder="98XXXXXXXX"
+                    placeholder="Contact phone"
+                    autoComplete="tel"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600">Business address</label>
+                </label>
+                <label className="seller-apply-field">
+                  <MapPin size={18} aria-hidden="true" />
                   <input
                     required
                     value={sellerForm.business_address}
                     onChange={(e) => setSellerForm({ ...sellerForm, business_address: e.target.value })}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                    placeholder="City, Street"
+                    placeholder="Business address"
+                    maxLength={500}
                   />
-                </div>
+                </label>
                 <button
                   type="submit"
                   disabled={sellerSubmitting}
-                  className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                  className="btn-outline seller-apply-submit"
                 >
-                  {sellerSubmitting ? "Submitting..." : "Submit Application"}
+                  {sellerSubmitting ? "Submitting..." : "Submit application"}
                 </button>
               </form>
             )}
-          </div>
+            {!seller?.status && !sellerStatusLoading && !sellerStatusError && (
+              <p className="seller-apply-note">
+                After approval, return here to set up your seller login without needing an email link.
+              </p>
+            )}
+          </section>
         </div>
       )}
     </nav>

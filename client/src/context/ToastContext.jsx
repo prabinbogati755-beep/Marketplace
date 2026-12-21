@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { CheckCircle2, XCircle, Info, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, XCircle, Info, X } from "lucide-react";
 import { ToastContext } from "./ToastContextInstance";
 
 const STYLES = {
@@ -14,6 +14,9 @@ const STYLES = {
   info: {
     box: "from-sky-500 to-blue-600",
     Icon: Info,
+  },
+  warning: {
+    Icon: AlertTriangle,
   },
 };
 
@@ -53,14 +56,34 @@ export function ToastProvider({ children }) {
       >
         {toasts.map((t) => {
           const { box, Icon } = STYLES[t.type] || STYLES.info;
+          const isWarning = t.type === "warning";
           return (
             <div
               key={t.id}
-              className={`bw-toast pointer-events-auto flex items-start gap-3 rounded-xl bg-gradient-to-r ${box} px-4 py-3 text-white shadow-xl ring-1 ring-black/10`}
+              role={isWarning ? "status" : undefined}
+              className={`bw-toast pointer-events-auto flex ${
+                isWarning
+                  ? "items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-rose-950 shadow-lg"
+                  : `items-start gap-3 rounded-xl bg-gradient-to-r ${box} px-4 py-3 text-white shadow-xl ring-1 ring-black/10`
+              }`}
             >
-              <Icon size={22} className="mt-0.5 shrink-0" />
+              {isWarning ? (
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-rose-200 bg-white text-rose-600">
+                  <Icon size={15} />
+                </span>
+              ) : (
+                <Icon size={22} className="mt-0.5 shrink-0" />
+              )}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold leading-snug">{t.message}</p>
+                <p
+                  className={
+                    isWarning
+                      ? "text-sm font-medium leading-snug"
+                      : "text-sm font-semibold leading-snug"
+                  }
+                >
+                  {t.message}
+                </p>
                 {t.actionLabel && (
                   <button
                     type="button"
@@ -78,7 +101,11 @@ export function ToastProvider({ children }) {
                 type="button"
                 onClick={() => remove(t.id)}
                 aria-label="Dismiss"
-                className="shrink-0 opacity-80 hover:opacity-100"
+                className={`shrink-0 ${
+                  isWarning
+                    ? "grid h-7 w-7 place-items-center rounded-full text-rose-600 hover:bg-rose-100"
+                    : "opacity-80 hover:opacity-100"
+                }`}
               >
                 <X size={16} />
               </button>

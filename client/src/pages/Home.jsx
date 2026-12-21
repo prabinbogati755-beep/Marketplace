@@ -13,6 +13,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useCart } from "../hooks/useCart";
 import { useToast } from "../hooks/useToast";
 import { useWishlist } from "../hooks/useWishlist";
+import { useCustomerActionBlocker } from "../hooks/useCustomerActionBlocker";
 
 function seededShuffle(array, seed) {
   let m = array.length;
@@ -35,6 +36,7 @@ function EditorialProductTile({ product, wide = false }) {
   const { addItem } = useCart();
   const toast = useToast();
   const { requireAuth } = useAuth();
+  const blockCustomerAction = useCustomerActionBlocker();
   const liked = inWishlist(product.id);
   const imageUrl = resolveProductImage(product, product.category);
   const outOfStock = product.stock !== undefined && Number(product.stock) <= 0;
@@ -42,6 +44,13 @@ function EditorialProductTile({ product, wide = false }) {
   function handleWishlist(e) {
     e.preventDefault();
     e.stopPropagation();
+    if (
+      blockCustomerAction(
+        "Wishlists are only available to customer accounts."
+      )
+    ) {
+      return;
+    }
     requireAuth(() => toggleWishlist(product.id));
   }
 
@@ -49,6 +58,13 @@ function EditorialProductTile({ product, wide = false }) {
     e.preventDefault();
     e.stopPropagation();
     if (outOfStock) return;
+    if (
+      blockCustomerAction(
+        "Cart and checkout are only available to customer accounts."
+      )
+    ) {
+      return;
+    }
     requireAuth(() => {
       addItem(product.id, 1);
       toast(`${product.name} added to cart.`, "success");

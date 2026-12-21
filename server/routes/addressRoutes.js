@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const requireAuth = require("../middleware/authMiddleware");
+const { requireRole } = require("../middleware/authMiddleware");
 const {
   list,
   create,
@@ -9,8 +10,7 @@ const {
   remove,
 } = require("../controllers/addressController");
 
-// Every address route needs a logged-in customer
-router.use(requireAuth);
+router.use(requireAuth, requireRole("customer"));
 
 router.get("/", list);
 router.post("/", create);

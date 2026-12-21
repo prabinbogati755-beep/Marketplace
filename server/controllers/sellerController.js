@@ -1,6 +1,16 @@
 const pool = require("../config/db");
 const { logActivity, createNotification } = require("../utils/logger");
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^9[78]\d{8}$/;
+
+function normalizePhone(raw) {
+  let phone = String(raw || "").replace(/[\s-]/g, "");
+  if (phone.startsWith("+977")) phone = phone.slice(4);
+  else if (phone.startsWith("977") && phone.length === 13) phone = phone.slice(3);
+  return phone;
+}
+
 function toSlug(name) {
   return String(name || "")
     .trim()
@@ -21,17 +31,26 @@ const VALID_ITEM_TRANSITIONS = {
 // POST /api/seller/apply
 exports.apply = async (req, res) => {
   try {
+    if (req.userRole !== "customer") {
+      return res.status(403).json({ message: "Only customer accounts can apply to become a seller." });
+    }
     const storeName = String(req.body.store_name || "").trim();
     const storeDescription = String(req.body.store_description || "").trim();
     const contactEmail = String(req.body.contact_email || "").trim().toLowerCase();
-    const contactPhone = String(req.body.contact_phone || "").trim();
+    const contactPhone = normalizePhone(req.body.contact_phone);
     const businessAddress = String(req.body.business_address || "").trim();
 
     if (storeName.length < 3) {
       return res.status(400).json({ message: "Store name must be at least 3 characters." });
     }
-    if (!contactEmail || !contactPhone || businessAddress.length < 5) {
-      return res.status(400).json({ message: "Contact email, phone, and business address are required." });
+    if (!EMAIL_REGEX.test(contactEmail)) {
+      return res.status(400).json({ message: "Enter a valid contact email." });
+    }
+    if (!PHONE_REGEX.test(contactPhone)) {
+      return res.status(400).json({ message: "Enter a 10-digit Nepal mobile number starting with 97 or 98." });
+    }
+    if (businessAddress.length < 5) {
+      return res.status(400).json({ message: "Business address must be at least 5 characters." });
     }
 
     const existing = await pool.query("SELECT * FROM sellers WHERE user_id = $1;", [req.userId]);
@@ -87,7 +106,13 @@ exports.apply = async (req, res) => {
 // GET /api/seller/me
 exports.getProfile = async (req, res) => {
   try {
-    const { rows } = await pool.query("SELECT * FROM sellers WHERE user_id = $1;", [req.userId]);
+    const { rows } = await pool.query(
+      `SELECT * FROM sellers
+       WHERE seller_user_id = $1 OR user_id = $1
+       ORDER BY CASE WHEN seller_user_id = $1 THEN 0 ELSE 1 END
+       LIMIT 1;`,
+      [req.userId]
+    );
     res.json({ seller: rows[0] || null });
   } catch (err) {
     console.error("Get seller profile error:", err);

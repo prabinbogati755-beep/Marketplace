@@ -1,6 +1,7 @@
 const pool = require("../config/db");
 const { logAudit, createNotification } = require("../utils/logger");
 const { sendNotificationEmail } = require("../utils/mailer");
+const { createSellerLogin } = require("../utils/sellerAccount");
 
 // GET /api/admin/overview
 exports.overview = async (req, res) => {
@@ -148,9 +149,12 @@ exports.listSellers = async (req, res) => {
       where = "WHERE s.status = $1";
     }
     const { rows } = await pool.query(
-      `SELECT s.*, u.username, u.email AS user_email, u.status AS user_status
+      `SELECT s.*, u.username, u.email AS user_email, u.status AS user_status,
+              seller_user.username AS seller_login_id,
+              (seller_user.id IS NOT NULL AND seller_user.password_hash IS NULL) AS password_setup_pending
        FROM sellers s
        JOIN users u ON u.id = s.user_id
+       LEFT JOIN users seller_user ON seller_user.id = s.seller_user_id
        ${where}
        ORDER BY s.created_at DESC;`,
       params
@@ -182,41 +186,79 @@ exports.reviewSeller = async (req, res) => {
   }
 
   const client = await pool.connect();
+  let emailJob = null;
+  let sellerLoginId = null;
+  let sellerLoginUserId = null;
+  let updatedSeller = null;
   try {
     await client.query("BEGIN");
+    const existing = await client.query(
+      `SELECT s.*, u.name AS customer_name, u.username AS customer_username,
+              u.email AS customer_email, u.avatar_url AS customer_avatar
+       FROM sellers s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.id = $1
+       FOR UPDATE OF s, u;`,
+      [id]
+    );
+    if (!existing.rows[0]) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Seller not found." });
+    }
+
+    const application = existing.rows[0];
+    if (
+      nextStatus === "approved" &&
+      application.status === "pending" &&
+      !application.seller_user_id
+    ) {
+      const sellerLogin = await createSellerLogin(client, {
+        id: application.user_id,
+        username: application.customer_username,
+        name: application.customer_name,
+        avatar_url: application.customer_avatar,
+      });
+      sellerLoginId = sellerLogin.username;
+      sellerLoginUserId = sellerLogin.id;
+    } else if (action === "reject") {
+      emailJob = {
+        type: "rejection",
+        to: application.customer_email || application.contact_email,
+        customerName: application.customer_name,
+        storeName: application.store_name,
+        reason,
+      };
+    }
+
     const upd = await client.query(
       `UPDATE sellers
        SET status = $1::varchar,
            rejection_reason = $2,
-           approved_by = CASE WHEN $1::text = 'approved' THEN $3 ELSE approved_by END,
-           approved_at = CASE WHEN $1::text = 'approved' THEN NOW() ELSE approved_at END,
+           seller_user_id = COALESCE($3, seller_user_id),
+           approved_by = CASE WHEN $1::text = 'approved' THEN $4 ELSE approved_by END,
+           approved_at = CASE WHEN $1::text = 'approved' THEN COALESCE(approved_at, NOW()) ELSE approved_at END,
            updated_at = NOW()
-       WHERE id = $4
+       WHERE id = $5
        RETURNING *;`,
-      [nextStatus, action === "reject" || action === "suspend" ? reason : null, req.userId, id]
+      [
+        nextStatus,
+        action === "reject" || action === "suspend" ? reason : null,
+        sellerLoginUserId,
+        req.userId,
+        id,
+      ]
     );
-    if (upd.rows.length === 0) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({ message: "Seller not found." });
-    }
-    const seller = upd.rows[0];
-
-    if (nextStatus === "approved") {
-      await client.query(
-        "UPDATE users SET role = CASE WHEN role = 'admin' THEN 'admin' ELSE 'seller' END, updated_at = NOW() WHERE id = $1;",
-        [seller.user_id]
-      );
-    }
+    updatedSeller = upd.rows[0];
 
     await createNotification(client, {
-      userId: seller.user_id,
+      userId: application.user_id,
       title: `Seller Application ${nextStatus.toUpperCase()}`,
       message:
         nextStatus === "approved"
-          ? `Your store '${seller.store_name}' is approved! You can now list products.`
-          : `Your store '${seller.store_name}' status is now ${nextStatus}.${reason ? ` Reason: ${reason}` : ""}`,
+          ? `Your store '${application.store_name}' is approved. Log in to your customer account, open Become Seller, and set your seller password.`
+          : `Your store '${application.store_name}' status is now ${nextStatus}.${reason ? ` Reason: ${reason}` : ""}`,
       type: "seller",
-      link: "/seller",
+      link: "/home",
     });
 
     await logAudit(client, {
@@ -228,9 +270,23 @@ exports.reviewSeller = async (req, res) => {
     });
 
     await client.query("COMMIT");
-    res.json(seller);
+    let emailNotification = null;
+    if (emailJob?.type === "rejection" && emailJob.to) {
+      emailNotification = await sendNotificationEmail({
+        to: emailJob.to,
+        subject: `BuyWise seller application update: ${emailJob.storeName}`,
+        text: `Hello ${emailJob.customerName || "there"},\n\nYour application for "${emailJob.storeName}" was not approved.${emailJob.reason ? `\n\nReason: ${emailJob.reason}` : ""}\n\nYou may contact BuyWise support if you have questions.`,
+      });
+    }
+    res.json({
+      ...updatedSeller,
+      seller_login_id: sellerLoginId || undefined,
+      email_notification: emailNotification,
+    });
   } catch (err) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch((rollbackError) => {
+      console.error("Admin seller review rollback error:", rollbackError.message);
+    });
     console.error("Admin review seller error:", err);
     res.status(500).json({ message: "Server Error" });
   } finally {

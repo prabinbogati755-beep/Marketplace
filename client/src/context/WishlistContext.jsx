@@ -6,12 +6,12 @@ import { WishlistContext } from "./WishlistContextInstance";
 const API = "/api/wishlist";
 
 export function WishlistProvider({ children }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const toast = useToast();
   const [items, setItems] = useState([]);
 
   const refresh = useCallback(async () => {
-    if (!token) {
+    if (!token || user?.role !== "customer") {
       setItems([]);
       return;
     }
@@ -23,7 +23,7 @@ export function WishlistProvider({ children }) {
     } catch {
       /* keep the old list if the request fails */
     }
-  }, [token]);
+  }, [token, user?.role]);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,6 +38,10 @@ export function WishlistProvider({ children }) {
   const has = (productId) => items.some((i) => i.id === productId);
 
   async function remove(productId) {
+    if (user && user.role !== "customer") {
+      toast("Wishlists are only available to customer accounts.", "warning");
+      return;
+    }
     // Remove from the screen straight away
     const previous = items;
     setItems((list) => list.filter((i) => i.id !== productId));
@@ -55,6 +59,10 @@ export function WishlistProvider({ children }) {
   }
 
   async function toggle(productId) {
+    if (user && user.role !== "customer") {
+      toast("Wishlists are only available to customer accounts.", "warning");
+      return;
+    }
     if (has(productId)) {
       await remove(productId);
       return;

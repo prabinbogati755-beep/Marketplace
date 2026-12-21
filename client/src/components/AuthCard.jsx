@@ -1,15 +1,13 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
 
-function getRoleLandingPath(user, seller) {
+function getRoleLandingPath(user) {
   if (!user) return "/home";
   if (user.role === "admin") return "/admin/dashboard";
-  if (user.role === "seller" || seller?.status === "approved") {
-    return "/seller/products";
-  }
+  if (user.role === "seller") return "/seller/products";
   return "/home";
 }
 
@@ -19,7 +17,7 @@ export default function AuthCard({
   onSuccess,
   notice = "",
 }) {
-  const { login, signup, sendOtp, verifyOtp } = useAuth();
+  const { login, signup, sendOtp, verifyOtp, closeAuthModal } = useAuth();
   const navigate = useNavigate();
 
   const [tab, setTab] = useState(initialTab);
@@ -36,9 +34,11 @@ export default function AuthCard({
 
   const isSignup = tab === "signup";
   const isPhone = method === "phone";
+  const isSeller = method === "seller";
 
   function switchTab(next) {
     setTab(next);
+    if (next === "signup" && isSeller) setMethod("email");
     setOtpSent(false);
     setCode("");
     setError("");
@@ -69,7 +69,11 @@ export default function AuthCard({
 
     if (!isPhone) {
       if (!trimmedEmail || !password) {
-        setError("Please enter your email and password.");
+        setError(
+          isSeller
+            ? "Please enter your Seller ID and password."
+            : "Please enter your email and password."
+        );
         return;
       }
       if (isSignup && password.length < 8) {
@@ -114,7 +118,7 @@ export default function AuthCard({
       if (onSuccess) {
         onSuccess(loggedUser);
       } else {
-        navigate(getRoleLandingPath(loggedUser, null), { replace: true });
+        navigate(getRoleLandingPath(loggedUser), { replace: true });
       }
     } catch (err) {
       setError(err.message || "Authentication failed. Please try again.");
@@ -131,14 +135,16 @@ export default function AuthCard({
         : "Send code"
       : isSignup
         ? "Create account"
-        : "Login";
+        : isSeller
+          ? "Sign in as seller"
+          : "Login";
 
   const wrapperClass =
     variant === "landing"
-      ? "glass-card flex h-full w-full flex-col p-6 sm:p-9 xl:p-8 2xl:p-10"
+      ? "glass-card flex min-h-[calc(100dvh-3rem)] w-full flex-col p-6 sm:p-9 xl:p-8 2xl:p-10"
       : variant === "modal"
         ? "flex flex-col px-8 pb-7 pt-5 sm:px-10 sm:pb-8"
-      : "p-8 sm:p-10 flex flex-col";
+      : "flex min-h-[calc(100dvh-2rem)] flex-col p-8 sm:p-10";
 
   return (
     <div className={wrapperClass}>
@@ -162,29 +168,33 @@ export default function AuthCard({
       {notice && <p className="auth-notice mt-4">{notice}</p>}
 
       {/* EMAIL / PHONE TABS */}
-      <div
-        className={variant === "modal" ? "mt-4 flex justify-center gap-6" : "mt-6 flex justify-center gap-6"}
-        role="tablist"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!isPhone}
-          onClick={() => switchMethod("email")}
-          className="auth-tab"
+      {isSeller ? (
+        <p className="t-small mt-4 text-center">Seller account login</p>
+      ) : (
+        <div
+          className={variant === "modal" ? "mt-4 flex justify-center gap-6" : "mt-6 flex justify-center gap-6"}
+          role="tablist"
         >
-          Email
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={isPhone}
-          onClick={() => switchMethod("phone")}
-          className="auth-tab"
-        >
-          Phone
-        </button>
-      </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isPhone}
+            onClick={() => switchMethod("email")}
+            className="auth-tab"
+          >
+            Email
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isPhone}
+            onClick={() => switchMethod("phone")}
+            className="auth-tab"
+          >
+            Phone
+          </button>
+        </div>
+      )}
 
       {/* FORM SECTION */}
       <div
@@ -194,10 +204,10 @@ export default function AuthCard({
             : "flex flex-1 flex-col justify-center py-6"
         }
       >
-        <div className="mx-auto w-full max-w-[420px]">
+        <div className="mx-auto flex w-full max-w-[420px] flex-1 flex-col">
           <form
             onSubmit={handleSubmit}
-            className={variant === "modal" ? "space-y-4" : "space-y-5"}
+            className={`my-auto ${variant === "modal" ? "space-y-4" : "space-y-5"}`}
           >
             {isSignup && (
               <label className="auth-field">
@@ -222,14 +232,14 @@ export default function AuthCard({
             {!isPhone ? (
               <>
                 <label className="auth-field">
-                  <Mail />
+                  {isSeller ? <User /> : <Mail />}
                   <input
-                    type="email"
-                    name="email"
+                    type={isSignup ? "email" : "text"}
+                    name={isSignup ? "email" : "identifier"}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email address"
-                    autoComplete="email"
+                    placeholder={isSeller ? "Seller ID" : "Email address"}
+                    autoComplete={isSignup ? "email" : "username"}
                   />
                 </label>
 
@@ -314,7 +324,6 @@ export default function AuthCard({
                 {error}
               </p>
             )}
-
             <div className="flex justify-center pt-2">
               <button
                 type="submit"
@@ -326,29 +335,40 @@ export default function AuthCard({
             </div>
           </form>
 
-          {variant !== "modal" && (
-            <Link
-              to="/home"
-              className="t-small mt-6 block text-center underline underline-offset-4"
+          <div className="mt-4 flex flex-col items-center justify-center gap-3 text-center sm:flex-row">
+            <button
+              type="button"
+              onClick={() => {
+                closeAuthModal();
+                navigate("/home", { replace: true });
+              }}
+              className="btn-outline btn-sm w-52 sm:w-auto sm:flex-1"
             >
-              Continue as guest
-            </Link>
-          )}
+              Guest login
+            </button>
+            {!isSignup && (
+              <button
+                type="button"
+                onClick={() => switchMethod(isSeller ? "email" : "seller")}
+                className="btn-outline btn-sm w-52 sm:w-auto sm:flex-1"
+              >
+                {isSeller ? "Customer login" : "Seller login"}
+              </button>
+            )}
+          </div>
+          <p className="mt-auto pt-10 text-center t-small">
+            {isSignup ? "Already have an account? " : "Don't have an account? "}
+            <button
+              type="button"
+              onClick={() => switchTab(isSignup ? "login" : "signup")}
+              className="text-ink underline"
+              style={{ background: "none", border: 0, cursor: "pointer" }}
+            >
+              {isSignup ? "Login" : "Sign up"}
+            </button>
+          </p>
         </div>
       </div>
-
-      {/* SWITCH LINK */}
-      <p className="t-small text-center">
-        {isSignup ? "Already have an account? " : "Don't have an account? "}
-        <button
-          type="button"
-          onClick={() => switchTab(isSignup ? "login" : "signup")}
-          className="text-ink underline"
-          style={{ background: "none", border: 0, cursor: "pointer" }}
-        >
-          {isSignup ? "Login" : "Sign up"}
-        </button>
-      </p>
     </div>
   );
 }

@@ -2,8 +2,9 @@ const express = require("express");
 const router = express.Router();
 const ctrl = require("../controllers/cartController");
 const requireAuth = require("../middleware/authMiddleware");
+const { requireRole } = require("../middleware/authMiddleware");
 
-router.use(requireAuth);
+router.use(requireAuth, requireRole("customer"));
 
 router.get("/", ctrl.getCart);
 router.post("/", ctrl.addItem);

@@ -6,11 +6,13 @@ node_modules/
 .env.*
 !.env.example
 server/.env
+server/uploads/
 client/.env
 
 # Database backups & dumps
 *.backup
 *.sql
+!server/migrations/*.sql
 *.dump
 database/*.backup
 

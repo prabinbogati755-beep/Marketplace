@@ -1,9 +1,10 @@
 const express = require("express");
 const router = express.Router();
 const requireAuth = require("../middleware/authMiddleware");
+const { requireRole } = require("../middleware/authMiddleware");
 const ctrl = require("../controllers/orderController");
 
-router.use(requireAuth);
+router.use(requireAuth, requireRole("customer"));
 
 router.get("/", ctrl.list);
 router.get("/:id", ctrl.detail);
