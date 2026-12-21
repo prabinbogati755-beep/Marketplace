@@ -24,3 +24,4 @@ client/dist/
 Thumbs.db
 
 _trash_unused/
+.vercel

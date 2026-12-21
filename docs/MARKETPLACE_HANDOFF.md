@@ -23,3 +23,16 @@
 ## Landing Redesign (2026-12-20)
 - Replaced `/` in `Landing.jsx` and `PromoPanels.jsx` with full-screen `landing-bg.webp`/`.jpg`, scrim, hero copy, Phones+Fashion `float-card` panels (Gaming removed), and unified Login/Sign-up `glass-card` (underline fields, eye toggle, Google removed).
 - Files moved to `_trash_unused/`: none (Step 5 skipped to conserve usage). Verified session persists in `localStorage` (`buywise_token`) until Logout or 401/403.
+
+## Product Detail Redesign (2026-12-20)
+- Appended `PRODUCT-ADDITIONS` to `design-system.css`; rebuilt `ProductDetails.jsx`, `ImageGallery.jsx` (thumbs left, square `object-contain`, no arrows/dots/autoplay), `ProductInfo.jsx` (side-by-side `btn`/`btn-outline`, accordion), `Reviews.jsx`, `SimilarProducts.jsx` (`pdp-related` with `ProductCard`), and added shared `LocationModal.jsx` (`buywise_location` in `localStorage`).
+- Files touched (7): `design-system.css`, `ProductDetails.jsx`, `ImageGallery.jsx`, `ProductInfo.jsx`, `LocationModal.jsx`, `Reviews.jsx`, `SimilarProducts.jsx`. Not done: live browser screenshot check (skipped per instruction).
+
+## Product Page Final 2x2 Pass (2026-12-20)
+- Appended `PRODUCT-ADDITIONS-3` to `design-system.css`; split `ProductAccordion.jsx` (3 sections, closed by default, Shipping removed) and `LocationCard.jsx` into 2x2 `pdp-grid`; unified `btn-outline` buttons and added 4500ms gallery auto-slide (pauses on hover/focus/hidden, stops on thumb click).
+
+## Product Page Repair (2026-12-20)
+- Appended `PRODUCT-ADDITIONS-4`; added `useLayoutEffect` scroll-to-top and moved `Reviews` right below `ProductAccordion` in `pdp-acc`; centered `View in 3D` in `pdp-maincol`; rebuilt `LocationCard` with `.pdp-map`/`.pdp-map-search`/`.pdp-seg`/`.pdp-addr` and Leaflet `invalidateSize()` + resize listener.
+
+## Auth Unify (2026-12-20)
+- Appended `AUTH-ADDITIONS`; extracted `AuthCard.jsx` (`variant='landing'|'modal'|'page'`) with `Namaste, welcome back`, underline fields, eye toggle, outline `Login` button, real Email/Phone OTP tabs, and reused it across `Landing.jsx`, `AuthModal.jsx`, and `AuthPage.jsx` (no blue classes).
