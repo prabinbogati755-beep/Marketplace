@@ -4,6 +4,7 @@ import { useWishlist } from "../../hooks/useWishlist";
 import { useCart } from "../../hooks/useCart";
 import { useToast } from "../../hooks/useToast";
 import { useAuth } from "../../hooks/useAuth";
+import { useCustomerActionBlocker } from "../../hooks/useCustomerActionBlocker";
 import { resolveProductImage } from "../../lib/productImage";
 
 export function ProductCard({ product, onAddToCart, onClick }) {
@@ -12,6 +13,7 @@ export function ProductCard({ product, onAddToCart, onClick }) {
   const { addItem } = useCart();
   const toast = useToast();
   const { requireAuth } = useAuth();
+  const blockCustomerAction = useCustomerActionBlocker();
   const liked = inWishlist(product.id);
 
   const imageUrl = resolveProductImage(product, product.category);
@@ -28,6 +30,13 @@ export function ProductCard({ product, onAddToCart, onClick }) {
 
   const handleAddToCart = (event) => {
     event.stopPropagation();
+    if (
+      blockCustomerAction(
+        "Cart and checkout are only available to customer accounts."
+      )
+    ) {
+      return;
+    }
     requireAuth(() => {
       addItem(product.id, 1);
       toast(`${product.name} added to cart.`, "success");
@@ -37,6 +46,13 @@ export function ProductCard({ product, onAddToCart, onClick }) {
 
   const handleWishlist = (event) => {
     event.stopPropagation();
+    if (
+      blockCustomerAction(
+        "Wishlists are only available to customer accounts."
+      )
+    ) {
+      return;
+    }
     requireAuth(() => toggleWishlist(product.id));
   };
 

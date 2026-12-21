@@ -12,8 +12,6 @@ import { CartProvider } from './context/CartContext.jsx';
 import { WishlistProvider } from './context/WishlistContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 
-import AuthModal from './components/AuthModal.jsx';
-
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <LanguageProvider>
@@ -22,7 +20,6 @@ createRoot(document.getElementById('root')).render(
           <CartProvider>
             <WishlistProvider>
               <App />
-              <AuthModal />
             </WishlistProvider>
           </CartProvider>
         </AuthProvider>

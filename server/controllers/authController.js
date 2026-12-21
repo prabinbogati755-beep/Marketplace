@@ -2,12 +2,6 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const pool = require("../config/db");
-const {
-  buildObjectKey,
-  saveLocalObject,
-  deleteStoredObject,
-  validateAndDecodeImage,
-} = require("../utils/storage");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
@@ -35,6 +29,9 @@ const publicUser = (u) => ({
   avatar_url: u.avatar_url || null,
   role: u.role || "customer",
   status: u.status || "active",
+  gender: u.gender || null,
+  country: u.country || "Nepal",
+  linked_user_id: u.linked_user_id || null,
   created_at: u.created_at || null,
 });
 
@@ -116,19 +113,35 @@ exports.signup = async (req, res) => {
 
 exports.login = async (req, res) => {
   try {
-    const email = String(req.body.email || "").trim().toLowerCase();
+    const identifier = String(req.body.identifier || req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
 
-    if (!email || !password) {
+    if (!identifier || !password) {
       return res
         .status(400)
-        .json({ message: "Please enter your email and password." });
+        .json({ message: "Please enter your email or seller ID and password." });
     }
 
     const result = await pool.query(
-      `SELECT id, name, username, email, phone, avatar_url, role, status, created_at, password_hash
-       FROM users WHERE email = $1;`,
-      [email]
+      `SELECT u.id, COALESCE(linked.name, u.name) AS name, u.username,
+              COALESCE(linked.email, u.email) AS email,
+              COALESCE(s.contact_phone, linked.phone, u.phone) AS phone,
+              COALESCE(u.avatar_url, linked.avatar_url) AS avatar_url,
+              u.role, u.status, u.gender, u.country, u.linked_user_id,
+              u.created_at, u.password_hash
+       FROM users u
+       LEFT JOIN users linked ON linked.id = u.linked_user_id
+       LEFT JOIN LATERAL (
+         SELECT candidate.contact_phone
+         FROM sellers candidate
+         WHERE candidate.seller_user_id = u.id
+         ORDER BY candidate.id DESC
+         LIMIT 1
+       ) s ON TRUE
+       WHERE LOWER(u.email) = $1
+          OR (u.linked_user_id IS NOT NULL AND LOWER(u.username) = $1)
+       LIMIT 1;`,
+      [identifier]
     );
 
     const user = result.rows[0];
@@ -162,7 +175,21 @@ exports.login = async (req, res) => {
 exports.me = async (req, res) => {
   try {
     const result = await pool.query(
-      "SELECT id, name, username, email, phone, avatar_url, role, status, created_at FROM users WHERE id = $1;",
+      `SELECT u.id, COALESCE(linked.name, u.name) AS name, u.username,
+              COALESCE(linked.email, u.email) AS email,
+              COALESCE(s.contact_phone, linked.phone, u.phone) AS phone,
+              COALESCE(u.avatar_url, linked.avatar_url) AS avatar_url,
+              u.role, u.status, u.gender, u.country, u.linked_user_id, u.created_at
+       FROM users u
+       LEFT JOIN users linked ON linked.id = u.linked_user_id
+       LEFT JOIN LATERAL (
+         SELECT candidate.contact_phone
+         FROM sellers candidate
+         WHERE candidate.seller_user_id = u.id
+         ORDER BY candidate.id DESC
+         LIMIT 1
+       ) s ON TRUE
+       WHERE u.id = $1;`,
       [req.userId]
     );
 
@@ -171,7 +198,15 @@ exports.me = async (req, res) => {
     }
 
     const sellerRes = await pool.query(
-      "SELECT id, store_name, store_slug, status, rejection_reason FROM sellers WHERE user_id = $1;",
+      `SELECT seller.id, seller.store_name, seller.store_slug, seller.status,
+              seller.rejection_reason, seller.seller_user_id,
+              seller_login.username AS seller_login_id,
+              (seller_login.id IS NOT NULL AND seller_login.password_hash IS NULL) AS password_setup_pending
+       FROM sellers seller
+       LEFT JOIN users seller_login ON seller_login.id = seller.seller_user_id
+       WHERE seller.seller_user_id = $1 OR seller.user_id = $1
+       ORDER BY CASE WHEN seller.seller_user_id = $1 THEN 0 ELSE 1 END
+       LIMIT 1;`,
       [req.userId]
     );
 
@@ -181,92 +216,6 @@ exports.me = async (req, res) => {
     });
   } catch (err) {
     console.error("Me error:", err);
-    res.status(500).json({ message: "Server Error" });
-  }
-};
-
-exports.updateProfile = async (req, res) => {
-  try {
-    const name = String(req.body.name || "").trim();
-    const phoneRaw = req.body.phone !== undefined ? normalizePhone(req.body.phone) : undefined;
-
-    if (name && name.length < 2) {
-      return res.status(400).json({ message: "Name must be at least 2 characters." });
-    }
-    if (phoneRaw !== undefined && phoneRaw !== "" && !PHONE_REGEX.test(phoneRaw)) {
-      return res.status(400).json({ message: "Please enter a valid 10-digit mobile number." });
-    }
-
-    const current = await pool.query(
-      "SELECT id, name, email, phone, avatar_url FROM users WHERE id = $1;",
-      [req.userId]
-    );
-    if (current.rows.length === 0) {
-      return res.status(404).json({ message: "User not found." });
-    }
-    const u = current.rows[0];
-
-    const updated = await pool.query(
-      `UPDATE users
-       SET name = $1,
-           phone = $2,
-           updated_at = NOW()
-       WHERE id = $3
-       RETURNING id, name, username, email, phone, avatar_url, role, status, created_at;`,
-      [
-        name || u.name,
-        phoneRaw !== undefined ? (phoneRaw || null) : u.phone,
-        req.userId,
-      ]
-    );
-
-    res.json({ message: "Profile updated.", user: publicUser(updated.rows[0]) });
-  } catch (err) {
-    if (err.code === "23505") {
-      return res.status(409).json({ message: duplicateMessage(err) });
-    }
-    console.error("Update profile error:", err);
-    res.status(500).json({ message: "Server Error" });
-  }
-};
-
-exports.uploadAvatar = async (req, res) => {
-  try {
-    const { data, fileName, mimeType } = req.body || {};
-    const validated = validateAndDecodeImage({ data, fileName, mimeType });
-    const objectKey = buildObjectKey("profile-photos", `user-${req.userId}`, validated.ext);
-    const saved = await saveLocalObject(objectKey, validated.buffer);
-
-    const prev = await pool.query(
-      "SELECT avatar_object_key FROM users WHERE id = $1;",
-      [req.userId]
-    );
-    const oldKey = prev.rows[0]?.avatar_object_key;
-
-    const updated = await pool.query(
-      `UPDATE users
-       SET avatar_url = $1,
-           avatar_object_key = $2,
-           updated_at = NOW()
-       WHERE id = $3
-       RETURNING id, name, username, email, phone, avatar_url, role, status, created_at;`,
-      [saved.url, saved.objectKey, req.userId]
-    );
-
-    if (oldKey && oldKey !== saved.objectKey) {
-      deleteStoredObject(oldKey).catch(() => {});
-    }
-
-    res.json({
-      message: "Profile photo updated.",
-      avatar_url: saved.url,
-      user: publicUser(updated.rows[0]),
-    });
-  } catch (err) {
-    if (err.message && /allowed|valid|image|between/i.test(err.message)) {
-      return res.status(400).json({ message: err.message });
-    }
-    console.error("Upload avatar error:", err);
     res.status(500).json({ message: "Server Error" });
   }
 };

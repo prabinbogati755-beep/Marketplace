@@ -8,6 +8,9 @@ const migrations = [
   "001_marketplace_foundation.sql",
   "002_cod_idempotency.sql",
   "003_redesign_profiles_3d_requests.sql",
+  "004_profile_contacts_seller_accounts.sql",
+  "005_r2_storage_quota.sql",
+  "006_media_storage_quota.sql",
 ];
 
 async function run() {

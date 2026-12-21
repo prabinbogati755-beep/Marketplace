@@ -1,5 +1,4 @@
 import { Component, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import ModelViewer from "../3D/ModelViewer";
 
 const productImageFiles = import.meta.glob(
@@ -33,18 +32,50 @@ function ImageGallery({
   model3d,
   imageFolder,
   categoryId,
+  children,
 }) {
-  const [current, setCurrent] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [show3D, setShow3D] = useState(false);
+  const [broken, setBroken] = useState({});
+  const [autoPlay, setAutoPlay] = useState(true);
+  const [paused, setPaused] = useState(false);
+
+  const imageCount = Array.isArray(images) ? images.length : 0;
+
+  useEffect(() => {
+    Promise.resolve().then(() => {
+      setActiveIndex(0);
+      setBroken({});
+      setAutoPlay(true);
+      setPaused(false);
+    });
+  }, [productId]);
+
+  useEffect(() => {
+    if (!autoPlay || paused || imageCount < 2) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    const id = setInterval(() => {
+      if (document.hidden) return;
+      setActiveIndex((prev) => (prev + 1) % imageCount);
+    }, 4500);
+
+    return () => clearInterval(id);
+  }, [autoPlay, paused, imageCount]);
 
   const categoryFolder =
     categoryId === 1
       ? "technology"
       : categoryId === 2
-      ? "gaming"
-      : categoryId === 3
-      ? "fashion"
-      : "appliances";
+        ? "gaming"
+        : categoryId === 3
+          ? "fashion"
+          : "appliances";
 
   const getImageUrl = (image) => {
     const raw = String(image?.image_url || "").trim();
@@ -52,154 +83,164 @@ function ImageGallery({
     if (/^(https?:\/\/|\/uploads\/|\/assets\/|data:|blob:)/i.test(raw)) {
       return raw;
     }
-    const imagePath =
-      `../../assets/products/${categoryFolder}/${imageFolder}/${raw}`;
-
+    const imagePath = `../../assets/products/${categoryFolder}/${imageFolder}/${raw}`;
     return productImageFiles[imagePath] || raw;
   };
 
-  const next = () => {
-    setCurrent((prev) => (prev + 1) % images.length);
-  };
-
-  const prev = () => {
-    setCurrent((prev) =>
-      prev === 0 ? images.length - 1 : prev - 1
-    );
-  };
-
-  useEffect(() => {
-    if (!images || images.length === 0) return;
-
-    const timer = setInterval(() => {
-      setCurrent((prev) => (prev + 1) % images.length);
-    }, 4000);
-
-    return () => clearInterval(timer);
-  }, [images]);
-
-  const [galleryProductId, setGalleryProductId] = useState(productId);
-  if (galleryProductId !== productId) {
-    setGalleryProductId(productId);
-    setCurrent(0);
-  }
-
   if (!images || images.length === 0) {
-    return null;
+    return (
+      <div className="pdp-maincol">
+        <div className="pdp-main tile flex items-center justify-center">
+          <span className="t-small">Image unavailable</span>
+        </div>
+      </div>
+    );
   }
+
+  const safeIndex = activeIndex < images.length ? activeIndex : 0;
+  const activeUrl = getImageUrl(images[safeIndex]);
 
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-md sm:p-5">
-      <div>
-        {/* Main Image */}
-        <div className="relative flex aspect-[1.17/1] w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-800/70 bg-white">
-          {getImageUrl(images[current]) ? (
-            <img
-              src={getImageUrl(images[current])}
-              alt="Product"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="text-sm text-slate-400">Image unavailable</div>
-          )}
+    <div
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <div className="pdp-gallery">
+        {images.length > 1 && (
+          <div className="pdp-thumbs">
+            {images.map((image, index) => {
+              const url = getImageUrl(image);
+              const isActive = index === safeIndex;
+              return (
+                <button
+                  key={`${productId}-${index}`}
+                  type="button"
+                  className="pdp-thumb"
+                  aria-current={isActive ? "true" : undefined}
+                  aria-label={`View image ${index + 1}`}
+                  onClick={() => {
+                    setActiveIndex(index);
+                    setAutoPlay(false);
+                  }}
+                >
+                  {url && !broken[index] ? (
+                    <img
+                      src={url}
+                      alt={`Product thumbnail ${index + 1}`}
+                      width={88}
+                      height={88}
+                      loading={index === 0 ? "eager" : "lazy"}
+                      decoding="async"
+                      onError={() =>
+                        setBroken((prev) => ({ ...prev, [index]: true }))
+                      }
+                    />
+                  ) : (
+                    <span className="t-small flex h-full w-full items-center justify-center">
+                      —
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={prev}
-            aria-label="Previous image"
-            className="absolute left-5 top-1/2 flex h-[56px] w-[56px] -translate-y-1/2 items-center justify-center rounded-full bg-[#FDC700] text-slate-900 shadow-lg transition hover:bg-[#f0bc00] sm:h-[68px] sm:w-[68px]"
-          >
-            <ChevronLeft size={28} strokeWidth={2.2} />
-          </button>
-
-          <button
-            type="button"
-            onClick={next}
-            aria-label="Next image"
-            className="absolute right-5 top-1/2 flex h-[56px] w-[56px] -translate-y-1/2 items-center justify-center rounded-full bg-[#FDC700] text-slate-900 shadow-lg transition hover:bg-[#f0bc00] sm:h-[68px] sm:w-[68px]"
-          >
-            <ChevronRight size={28} strokeWidth={2.2} />
-          </button>
-        </div>
-
-        {/* Dots */}
-        <div className="mt-4 flex justify-center gap-2">
-          {images.map((_, index) => (
-            <button
-              key={index}
-              type="button"
-              onClick={() => setCurrent(index)}
-              aria-label={`View image ${index + 1}`}
-              className={`h-2.5 w-2.5 rounded-full transition ${
-                current === index ? "bg-[#FFA41C]" : "bg-slate-200"
-              }`}
-            />
-          ))}
-        </div>
-
-        {/* Thumbnails */}
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          {images.map((image, index) => {
-            const url = getImageUrl(image);
-            return url ? (
+        <div className="pdp-maincol">
+          <div className="pdp-main tile flex items-center justify-center">
+            {activeUrl && !broken[safeIndex] ? (
               <img
-                key={index}
-                src={url}
-                alt="Product thumbnail"
-                onClick={() => setCurrent(index)}
-                className={`h-12 w-12 cursor-pointer rounded-md border-2 bg-white object-cover p-0.5 transition hover:scale-105 ${
-                  current === index ? "border-[#FFA41C]" : "border-slate-200"
-                }`}
+                src={activeUrl}
+                alt="Product"
+                width={640}
+                height={640}
+                loading={safeIndex === 0 ? "eager" : "lazy"}
+                decoding="async"
+                style={{ objectFit: "cover" }}
+                onError={() =>
+                  setBroken((prev) => ({ ...prev, [safeIndex]: true }))
+                }
               />
-            ) : null;
-          })}
-        </div>
+            ) : (
+              <span className="t-small">Image unavailable</span>
+            )}
+          </div>
 
-        {/* View in 3D */}
-        {model3d ? (
-          <button
-            onClick={() => setShow3D(true)}
-            className="mt-5 w-full rounded-xl bg-[#ffa41c] py-3 font-semibold text-[#0f172a] shadow-sm hover:bg-[#f89912] transition-colors"
-          >
-            View in 3D
-          </button>
-        ) : null}
+          {model3d ? (
+            <div className="pdp-3d">
+              <button
+                type="button"
+                onClick={() => setShow3D(true)}
+                className="btn-outline"
+              >
+                View in 3D
+              </button>
+            </div>
+          ) : null}
+
+          {children}
+        </div>
       </div>
 
-      {/* 3D Popup */}
       {show3D && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-
-          <div className="bg-[#ffffff] rounded-2xl w-[calc(100%-1rem)] h-[70vh] md:w-[700px] md:h-[520px] shadow-2xl relative max-w-full">
-
+        <div
+          className="pdp-modal-bg"
+          role="presentation"
+          onClick={() => setShow3D(false)}
+        >
+          <div
+            className="pdp-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="3D product preview"
+            style={{
+              width: "min(760px, 100%)",
+              height: "min(560px, 80vh)",
+              padding: 0,
+              overflow: "hidden",
+              position: "relative",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
+              type="button"
               onClick={() => setShow3D(false)}
-              className="absolute top-3 right-4 text-3xl font-bold text-[#0f172a] hover:text-[#ffa41c] z-20"
+              aria-label="Close 3D viewer"
+              className="btn-outline"
+              style={{
+                position: "absolute",
+                top: 12,
+                right: 12,
+                zIndex: 20,
+                background: "var(--panel)",
+              }}
             >
-              ×
+              Close
             </button>
 
-            <div className="relative w-full h-full rounded-2xl overflow-hidden">
-              <ModelErrorBoundary fallback={
-                <div className="flex h-full items-center justify-center bg-white p-4">
-                  <img
-                    src={getImageUrl(images[current])}
-                    alt="Product photo fallback"
-                    className="h-full w-full object-contain"
-                  />
+            <ModelErrorBoundary
+              fallback={
+                <div className="flex h-full w-full items-center justify-center bg-surface p-6">
+                  {activeUrl ? (
+                    <img
+                      src={activeUrl}
+                      alt="Product photo fallback"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <span className="t-small">Image unavailable</span>
+                  )}
                 </div>
-              }>
-                <ModelViewer
-                  productId={productId}
-                  model3d={model3d}
-                />
-              </ModelErrorBoundary>
-            </div>
-
+              }
+            >
+              <ModelViewer productId={productId} model3d={model3d} />
+            </ModelErrorBoundary>
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }
 

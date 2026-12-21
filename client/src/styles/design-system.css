@@ -131,3 +131,74 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .auth-eye:hover { color: var(--ink); }
 .auth-error { font-size: 14px; line-height: 1.4; color: #B3261E; }
 
+
+/* ===== PRODUCT-ADDITIONS (product detail page only; appended once by APPLY-FILES.bat) ===== */
+.pdp-wrap { max-width: 1344px; margin: 0 auto; padding: 0 48px; }
+.pdp-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 64px; align-items: start; }
+.pdp-gallery { display: flex; gap: 16px; }
+.pdp-thumbs { display: flex; flex-direction: column; gap: 12px; width: 88px; flex: none; }
+.pdp-thumb { width: 88px; height: 88px; border-radius: 16px; overflow: hidden; background: var(--surface); padding: 0; border: 0; cursor: pointer; }
+.pdp-thumb img, .pdp-main img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pdp-thumb[aria-current="true"] { outline: 2px solid var(--ink); }
+.pdp-main { flex: 1; aspect-ratio: 1 / 1; }
+.pdp-main img { object-fit: contain; }
+.pdp-thumbs { max-height: 560px; overflow-y: auto; }
+.pdp-info { display: flex; flex-direction: column; gap: 24px; padding-top: 8px; }
+.pdp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pdp-qty { display: inline-flex; align-items: center; height: 43px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
+.pdp-qty button { width: 36px; height: 36px; background: none; border: 0; font-size: 18px; cursor: pointer; color: var(--ink); }
+.pdp-qty span { min-width: 28px; text-align: center; font-weight: 500; }
+.pdp-deliver { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 20px; padding: 16px 20px; }
+.pdp-acc-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 20px 0; background: none; border: 0; border-top: 1px solid var(--line); cursor: pointer; color: var(--ink); }
+.pdp-acc-body { padding: 0 0 20px; }
+.pdp-acc-end { border-top: 1px solid var(--line); }
+.pdp-specs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+.pdp-modal-bg { position: fixed; inset: 0; z-index: 50; background: rgba(17,17,17,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pdp-modal { width: min(640px, 100%); max-height: 92vh; overflow-y: auto; background: var(--panel); border-radius: 24px; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+.pdp-map { height: 300px; border-radius: 20px; overflow: hidden; background: var(--surface); }
+.pdp-related { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+@media (max-width: 1023px) {
+  .pdp-wrap { padding: 0 20px; }
+  .pdp-grid { grid-template-columns: 1fr; gap: 32px; }
+  .pdp-gallery { flex-direction: column-reverse; }
+  .pdp-thumbs { flex-direction: row; width: auto; max-height: none; overflow-x: auto; overflow-y: hidden; }
+  .pdp-thumb { width: 64px; height: 64px; border-radius: 14px; }
+  .pdp-related { grid-template-columns: 1fr 1fr; gap: 16px; }
+  .pdp-specs { grid-template-columns: 1fr; }
+}
+
+
+/* ===== PRODUCT-ADDITIONS-3 (final 2x2 grid: gallery|info, accordions|map; appended once, overrides earlier pdp rules) ===== */
+.pdp-grid { grid-template-columns: 1.15fr 1fr; grid-template-rows: auto auto; grid-template-areas: "gal info" "acc loc"; column-gap: 64px; row-gap: 24px; }
+.pdp-acc { grid-area: acc; min-width: 0; }
+.pdp-loc { grid-area: loc; }
+@media (max-width: 1023px) {
+  .pdp-grid { grid-template-columns: 1fr; grid-template-rows: auto; grid-template-areas: "gal" "info" "acc" "loc"; row-gap: 32px; }
+}
+
+
+/* ===== PRODUCT-ADDITIONS-4 (repair: centered 3D inside the image column, original-style map card, working Leaflet sizing; appended once) ===== */
+.pdp-maincol { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.pdp-maincol .pdp-main { width: 100%; flex: none; }
+.pdp-3d { display: flex; justify-content: center; width: 100%; margin: 0; }
+
+.pdp-loc { align-items: stretch; text-align: left; gap: 16px; }
+.pdp-loc .pdp-map { position: relative; isolation: isolate; width: 100%; height: 320px; min-height: 320px; border-radius: 20px; overflow: hidden; background: var(--surface); }
+.pdp-loc .pdp-map .leaflet-container { width: 100%; height: 100%; background: var(--surface); font-family: var(--font); z-index: 0; }
+.pdp-map-search { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 500; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 18px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); box-sizing: border-box; }
+.pdp-map-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 16px; color: var(--ink); }
+.pdp-map-search button { width: 32px; height: 32px; border: 0; background: none; color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.pdp-seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.pdp-seg button { height: 34px; padding: 0 18px; border: 0; border-radius: 999px; background: none; color: var(--ink); font-size: 12px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.pdp-seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.pdp-addr { display: flex; align-items: flex-start; gap: 12px; padding: 16px 20px; border-radius: 20px; background: var(--surface); }
+.pdp-addr svg { flex: none; width: 22px; height: 22px; color: var(--ink); margin-top: 2px; }
+.pdp-loc .btn-outline { width: 100%; }
+
+
+/* ===== AUTH-ADDITIONS (login/sign-up modal and standalone pages reuse the landing AuthCard; appended once) ===== */
+.auth-modal-panel { position: relative; width: min(480px, 100%); overflow: visible; background: var(--bg); border: 1px solid var(--line); border-radius: 28px; }
+.auth-modal-close { position: absolute; top: 16px; right: 16px; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--ink); font-size: 20px; cursor: pointer; z-index: 1; }
+.auth-page { width: min(480px, 100%); background: var(--bg); border: 1px solid var(--line); border-radius: 28px; }
+.auth-notice { margin: 0 0 8px; text-align: center; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+

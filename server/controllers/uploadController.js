@@ -1,19 +1,17 @@
-const crypto = require("crypto");
 const {
-  isCloudinaryConfigured,
   getStorageProvider,
   buildObjectKey,
-  saveLocalObject,
+  saveStoredObject,
   validateAndDecodeImage,
   validateAndDecodeGlb,
 } = require("../utils/storage");
 
-// GET /api/uploads/config
 exports.getConfig = (req, res) => {
+  const storageProvider = getStorageProvider();
   res.json({
-    cloudinary_configured: isCloudinaryConfigured(),
-    storage_provider: getStorageProvider(),
-    local_fallback_enabled: !isCloudinaryConfigured(),
+    storage_provider: storageProvider,
+    storage_ready: storageProvider === "cloudinary" || storageProvider === "local",
+    local_fallback_enabled: storageProvider === "local",
     max_image_mb: 5,
     max_glb_mb: 25,
     allowed_image_types: ["image/jpeg", "image/png", "image/webp"],
@@ -21,78 +19,75 @@ exports.getConfig = (req, res) => {
   });
 };
 
-// POST /api/uploads/sign (signed Cloudinary upload parameters for images & .glb models)
-exports.signUpload = (req, res) => {
-  if (!isCloudinaryConfigured()) {
-    return res.status(503).json({
-      message:
-        "Cloudinary is not configured. Use /api/uploads/file for local development storage.",
-    });
-  }
-
-  const kind = req.body.kind === "model_3d" ? "model_3d" : "image";
-  if (kind === "model_3d" && req.userRole !== "admin") {
-    return res.status(403).json({ message: "Only admins can upload final 3D models." });
-  }
-
-  const folder = kind === "model_3d" ? "buywise/models" : "buywise/products";
-  const resourceType = kind === "model_3d" ? "raw" : "image";
-  const timestamp = Math.floor(Date.now() / 1000);
-
-  const toSign = `folder=${folder}&timestamp=${timestamp}${process.env.CLOUDINARY_API_SECRET}`;
-  const signature = crypto.createHash("sha1").update(toSign).digest("hex");
-
-  res.json({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    timestamp,
-    folder,
-    resource_type: resourceType,
-    signature,
-    upload_url: `https://api.cloudinary.com/v1_1/${process.env.CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`,
-  });
-};
-
-// POST /api/uploads/file (validates role, MIME, magic bytes, size; stores in local dev storage)
 exports.uploadFile = async (req, res) => {
-  try {
-    const kind = String(req.body?.kind || "product_image");
-    const fileName = req.body?.fileName || "";
-    const mimeType = req.body?.mimeType || "";
-    const data = req.body?.data || "";
-    const role = req.userRole;
-    const userId = req.userId;
+  const kind = String(req.body?.kind || "product_image");
+  const fileName = req.body?.fileName || "";
+  const mimeType = req.body?.mimeType || "";
+  const data = req.body?.data || "";
+  const role = req.userRole;
+  const userId = req.userId;
 
-    if (kind === "model_3d") {
-      if (role !== "admin") {
-        return res.status(403).json({ message: "Only admins can upload 3D model files." });
-      }
-      const validated = validateAndDecodeGlb({ data, fileName });
-      const productSegment = req.body?.productId ? `product-${req.body.productId}` : "admin";
-      const objectKey = buildObjectKey("product-3d", productSegment, validated.ext);
-      const saved = await saveLocalObject(objectKey, validated.buffer);
-      return res.status(201).json(saved);
-    }
-
-    if (kind === "avatar") {
-      const validated = validateAndDecodeImage({ data, fileName, mimeType });
-      const objectKey = buildObjectKey("profile-photos", `user-${userId}`, validated.ext);
-      const saved = await saveLocalObject(objectKey, validated.buffer);
-      return res.status(201).json(saved);
-    }
-
-    if (kind === "product_image") {
-      if (!["seller", "admin"].includes(role)) {
-        return res.status(403).json({ message: "Only sellers or admins can upload product images." });
-      }
-      const validated = validateAndDecodeImage({ data, fileName, mimeType });
-      const objectKey = buildObjectKey("product-images", `user-${userId}`, validated.ext);
-      const saved = await saveLocalObject(objectKey, validated.buffer);
-      return res.status(201).json(saved);
-    }
-
+  if (kind === "model_3d" && role !== "admin") {
+    return res.status(403).json({ message: "Only admins can upload 3D model files." });
+  }
+  if (kind === "product_image" && !["seller", "admin"].includes(role)) {
+    return res.status(403).json({ message: "Only sellers or admins can upload product images." });
+  }
+  if (!["model_3d", "avatar", "product_image"].includes(kind)) {
     return res.status(400).json({ message: "Unsupported upload kind." });
+  }
+
+  let validated;
+  try {
+    validated =
+      kind === "model_3d"
+        ? validateAndDecodeGlb({ data, fileName })
+        : validateAndDecodeImage({
+            data,
+            fileName,
+            mimeType,
+            maxBytes: kind === "avatar" ? 2 * 1024 * 1024 : undefined,
+          });
   } catch (err) {
-    return res.status(400).json({ message: err.message || "File upload failed." });
+    return res.status(400).json({ message: err.message || "Invalid file." });
+  }
+
+  const ownerSegment =
+    kind === "model_3d"
+      ? req.body?.productId
+        ? `product-${req.body.productId}`
+        : "admin"
+      : `user-${userId}`;
+  const folder =
+    kind === "model_3d"
+      ? "product-3d"
+      : kind === "avatar"
+        ? "profile-photos"
+        : "product-images";
+  const objectKey = buildObjectKey(folder, ownerSegment, validated.ext);
+
+  try {
+    const saved = await saveStoredObject(
+      objectKey,
+      validated.buffer,
+      validated.mimeType
+    );
+    return res.status(201).json(saved);
+  } catch (err) {
+    console.error("Upload storage error:", err.cause?.message || err.message);
+    const status =
+      err.code === "UPLOAD_STORAGE_NOT_CONFIGURED"
+        ? 503
+        : err.code === "MEDIA_STORAGE_LIMIT_REACHED"
+          ? 507
+          : 502;
+    return res.status(status).json({
+      message:
+        status === 503
+          ? "Upload storage is not configured. Please contact support."
+          : status === 507
+            ? "The marketplace upload storage limit has been reached."
+            : "The file could not be saved. Please try again.",
+    });
   }
 };

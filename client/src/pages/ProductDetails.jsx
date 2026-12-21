@@ -1,19 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import axios from "axios";
 import { Link, useParams } from "react-router-dom";
 
 import ImageGallery from "../components/product/ImageGallery";
 import ProductInfo from "../components/product/ProductInfo";
+import ProductAccordion from "../components/product/ProductAccordion";
+import LocationCard from "../components/product/LocationCard";
 import SimilarProducts from "../components/product/SimilarProducts";
-import Description from "../components/product/Description";
-import Specifications from "../components/product/Specifications";
 import Reviews from "../components/product/Reviews";
+import { loadSavedLocation } from "../lib/location";
 
 function ProductDetails() {
   const { id } = useParams();
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [location, setLocation] = useState(loadSavedLocation);
+
+  useLayoutEffect(() => {
+    if ("scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+    const top = () => {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    top();
+    const timer = setTimeout(top, 0);
+    return () => clearTimeout(timer);
+  }, [id, product?.id]);
 
   const loadProduct = useCallback(() => {
     const numericId = Number(id);
@@ -67,45 +83,53 @@ function ProductDetails() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-page">
+      <main className="flex min-h-screen items-center justify-center bg-page">
         <p className="t-small">Loading product...</p>
-      </div>
+      </main>
     );
   }
 
   if (error || !product) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-page px-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <p className="text-base font-semibold text-red-600">
-            {error || "Unable to load this product."}
-          </p>
-          <div className="mt-5 flex justify-center gap-3">
-            <button
-              type="button"
-              onClick={loadProduct}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-            >
+      <main className="flex min-h-screen items-center justify-center bg-page px-4">
+        <div className="pdp-wrap text-center">
+          <p className="t-body">{error || "Unable to load this product."}</p>
+          <div className="mt-6 flex justify-center gap-3">
+            <button type="button" onClick={loadProduct} className="btn-outline">
               Retry
             </button>
-            <Link
-              to="/home"
-              className="rounded-lg bg-[#0f172a] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-            >
+            <Link to="/home" className="btn">
               Back to Home
             </Link>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-page py-5 sm:py-7">
-      <div className="mx-auto w-full max-w-[1440px] px-3 sm:px-5 lg:px-8">
-        {/* Gallery on the left (~46%), product info + map on the right (~54%) */}
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,0.46fr)_minmax(0,0.54fr)] lg:gap-6">
-          <div className="min-w-0">
+    <main className="min-h-screen bg-page py-8">
+      <div className="pdp-wrap">
+        <nav aria-label="Breadcrumb" className="t-small mb-6">
+          <Link to="/home">Home</Link>
+          {product.category && (
+            <>
+              {" / "}
+              <Link
+                to={`/products/${encodeURIComponent(
+                  String(product.category).toLowerCase()
+                )}`}
+              >
+                {product.category}
+              </Link>
+            </>
+          )}
+          {" / "}
+          <span>{product.name}</span>
+        </nav>
+
+        <div className="pdp-grid">
+          <div className="pdp-gal">
             <ImageGallery
               images={product.images}
               productId={product.id}
@@ -115,21 +139,24 @@ function ProductDetails() {
             />
           </div>
 
-          <div className="min-w-0">
-            <ProductInfo product={product} />
-
-            {/* Separate card in the free space under the product info */}
-            <div className="mt-5">
-              <SimilarProducts product={product} />
-            </div>
+          <div className="pdp-info">
+            <ProductInfo product={product} location={location} />
           </div>
+
+          <section className="pdp-acc">
+            <ProductAccordion product={product} />
+            <div className="mt-10">
+              <Reviews product={product} />
+            </div>
+          </section>
+
+          <section className="pdp-loc">
+            <LocationCard location={location} onConfirm={setLocation} />
+          </section>
         </div>
 
-        {/* Full-width sections below the product area */}
-        <div className="mt-7 space-y-6 sm:mt-9">
-          <Description product={product} />
-          <Specifications product={product} />
-          <Reviews product={product} />
+        <div className="mt-16">
+          <SimilarProducts product={product} />
         </div>
       </div>
     </main>
