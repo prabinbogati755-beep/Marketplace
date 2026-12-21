@@ -15,6 +15,7 @@ import OrderDetailPage from "./pages/OrderDetailPage";
 import AccountPage from "./pages/AccountPage";
 import SellerPortal from "./pages/SellerPortal";
 import AdminPortal from "./pages/AdminPortal";
+import AuthModal from "./components/AuthModal";
 
 function getRoleLandingPath(user, seller) {
   if (!user) return "/home";
@@ -69,7 +70,8 @@ function ProtectedRoute({ allowedRoles, children }) {
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
+      <>
+        <Routes>
         {/* Landing Page */}
         <Route path="/" element={<Landing />} />
 
@@ -194,7 +196,9 @@ function App() {
             </MainLayout>
           }
         />
-      </Routes>
+        </Routes>
+        <AuthModal />
+      </>
     </BrowserRouter>
   );
 }

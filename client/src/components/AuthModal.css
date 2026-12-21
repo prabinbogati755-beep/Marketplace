@@ -10,6 +10,12 @@
   overflow-y: auto;
 }
 
+@media (max-height: 700px) {
+  .auth-modal-overlay {
+    align-items: flex-start;
+  }
+}
+
 .auth-modal-box {
   position: relative;
   width: 100%;

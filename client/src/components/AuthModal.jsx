@@ -1,12 +1,11 @@
 import { useEffect } from "react";
 import { useAuth } from "../hooks/useAuth";
-import AuthPage from "../pages/AuthPage";
+import AuthCard from "./AuthCard";
 import "./AuthModal.css";
 
 export default function AuthModal() {
   const { modal, closeAuthModal, finishAuth } = useAuth();
 
-  // Close with the Escape key
   useEffect(() => {
     if (!modal.open) return;
     const onKey = (e) => e.key === "Escape" && closeAuthModal();
@@ -18,16 +17,25 @@ export default function AuthModal() {
 
   return (
     <div className="auth-modal-overlay" onClick={closeAuthModal}>
-      <div className="auth-modal-box" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="auth-modal-panel"
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           className="auth-modal-close"
           onClick={closeAuthModal}
           aria-label="Close"
         >
-          ×
+          ✕
         </button>
-        <AuthPage embedded message={modal.message} onSuccess={finishAuth} />
+        <AuthCard
+          variant="modal"
+          initialTab="login"
+          onSuccess={finishAuth}
+        />
       </div>
     </div>
   );
