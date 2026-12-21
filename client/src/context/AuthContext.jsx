@@ -9,6 +9,7 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(localStorage.getItem("buywise_token"));
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState({ open: false, message: "" });
+  const [profileOpen, setProfileOpen] = useState(false);
   const pendingAction = useRef(null);
 
   useEffect(() => {
@@ -26,6 +27,8 @@ export function AuthProvider({ children }) {
           localStorage.removeItem("buywise_token");
           setToken(null);
           setUser(null);
+          setSeller(null);
+          setProfileOpen(false);
         } else if (res.ok) {
           const data = await res.json();
           setUser(data.user);
@@ -64,7 +67,7 @@ export function AuthProvider({ children }) {
 
   // email + password
   async function login(email, password) {
-    return saveSession(await request("/login", { email, password }));
+    return saveSession(await request("/login", { identifier: email, password }));
   }
 
   async function signup(name, username, email, password) {
@@ -94,6 +97,19 @@ export function AuthProvider({ children }) {
     setToken(null);
     setUser(null);
     setSeller(null);
+    setProfileOpen(false);
+    pendingAction.current = null;
+    setModal({ open: false, message: "" });
+  }, []);
+
+  const openProfile = useCallback(() => {
+    if (user) setProfileOpen(true);
+  }, [user]);
+
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+
+  const updateSeller = useCallback((nextSeller) => {
+    setSeller(nextSeller || null);
   }, []);
 
   // Run the action if logged in, otherwise open the popup first
@@ -135,7 +151,11 @@ export function AuthProvider({ children }) {
         verifyOtp,
         checkUsername,
         updateUser,
+        updateSeller,
         logout,
+        profileOpen,
+        openProfile,
+        closeProfile,
         requireAuth,
         modal,
         closeAuthModal,

@@ -60,9 +60,17 @@ function requireRole(...roles) {
 }
 
 async function requireApprovedSeller(req, res, next) {
+  if (req.userRole !== "seller") {
+    return res.status(403).json({ message: "Seller account required." });
+  }
+
   try {
     const { rows } = await pool.query(
-      "SELECT * FROM sellers WHERE user_id = $1;",
+      `SELECT * FROM sellers
+       WHERE seller_user_id = $1
+          OR (seller_user_id IS NULL AND user_id = $1)
+       ORDER BY CASE WHEN seller_user_id = $1 THEN 0 ELSE 1 END
+       LIMIT 1;`,
       [req.userId]
     );
     if (rows.length === 0) {

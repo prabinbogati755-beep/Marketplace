@@ -1,10 +1,21 @@
 import { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import AuthCard from "./AuthCard";
 import "./AuthModal.css";
 
 export default function AuthModal() {
   const { modal, closeAuthModal, finishAuth } = useAuth();
+  const navigate = useNavigate();
+
+  function handleAuthSuccess(loggedUser) {
+    finishAuth();
+    if (loggedUser?.role === "seller") {
+      navigate("/seller/products", { replace: true });
+    } else if (loggedUser?.role === "admin") {
+      navigate("/admin/dashboard", { replace: true });
+    }
+  }
 
   useEffect(() => {
     if (!modal.open) return;
@@ -34,7 +45,7 @@ export default function AuthModal() {
         <AuthCard
           variant="modal"
           initialTab="login"
-          onSuccess={finishAuth}
+          onSuccess={handleAuthSuccess}
         />
       </div>
     </div>

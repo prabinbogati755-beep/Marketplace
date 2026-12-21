@@ -9,18 +9,15 @@ import {
   Search,
   Trash2,
   Upload,
-  User,
   X,
 } from "lucide-react";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
-import AccountPage from "./AccountPage";
 import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
 
 const NAV_ITEMS = [
   { id: "products", label: "My Products", icon: Package },
-  { id: "profile", label: "Profile", icon: User },
 ];
 
 const money = (value) =>
@@ -311,16 +308,13 @@ export default function SellerPortal() {
 
   return (
     <DashboardShell
-      title={section === "profile" ? "Profile" : "My Products"}
+      title="My Products"
       subtitle={seller?.store_name || user?.name || "Seller"}
       items={NAV_ITEMS}
       active={section}
       onChange={setSection}
     >
-      {section === "profile" ? (
-        <AccountPage />
-      ) : (
-        <div className="space-y-4">
+      <div className="space-y-4">
           {/* Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -555,7 +549,6 @@ export default function SellerPortal() {
             </div>
           )}
         </div>
-      )}
 
       {/* Add Product Modal (same page) */}
       {addOpen && (

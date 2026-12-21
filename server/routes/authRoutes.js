@@ -4,22 +4,26 @@ const {
   signup,
   login,
   me,
-  updateProfile,
-  uploadAvatar,
   changePassword,
   checkUsername,
   sendOtp,
   verifyOtp,
 } = require("../controllers/authController");
+const profile = require("../controllers/profileController");
+const sellerAccount = require("../controllers/sellerAccountController");
 const requireAuth = require("../middleware/authMiddleware");
 
 router.post("/signup", signup);
 router.post("/login", login);
 router.get("/me", requireAuth, me);
-router.put("/profile", requireAuth, updateProfile);
-router.patch("/profile", requireAuth, updateProfile);
-router.post("/profile/avatar", requireAuth, uploadAvatar);
+router.get("/profile", requireAuth, profile.getProfile);
+router.put("/profile", requireAuth, profile.updateProfile);
+router.patch("/profile", requireAuth, profile.updateProfile);
+router.post("/profile/avatar", requireAuth, profile.uploadAvatar);
+router.post("/profile/contacts", requireAuth, profile.addContact);
+router.delete("/profile/contacts/:contactId", requireAuth, profile.removeContact);
 router.put("/password", requireAuth, changePassword);
+router.post("/seller-password/complete", sellerAccount.completePasswordSetup);
 
 router.get("/username-check", checkUsername);
 router.post("/otp/send", sendOtp);

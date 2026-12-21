@@ -32,7 +32,7 @@ function normalizeCart(cart) {
 }
 
 export function CartProvider({ children }) {
-  const { token, logout } = useAuth();
+  const { token, logout, user } = useAuth();
   const [cart, setCart] = useState(EMPTY_CART);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -40,8 +40,11 @@ export function CartProvider({ children }) {
   const [error, setError] = useState("");
 
   const handleUnauthorized = useCallback(
-    (status) => {
-      if (status === 401 || status === 403) {
+    (status, message) => {
+      if (
+        status === 401 ||
+        (status === 403 && message === "Your account is suspended. Contact support.")
+      ) {
         logout();
         setCart(EMPTY_CART);
       }
@@ -64,7 +67,7 @@ export function CartProvider({ children }) {
       const data = await response.json().catch(() => ({}));
 
       if (response.status === 401 || response.status === 403) {
-        handleUnauthorized(response.status);
+        handleUnauthorized(response.status, data.message);
         throw new Error(data.message || "Your login has expired.");
       }
       if (!response.ok) {
@@ -76,7 +79,7 @@ export function CartProvider({ children }) {
   );
 
   const refresh = useCallback(async () => {
-    if (!token) {
+    if (!token || user?.role !== "customer") {
       setCart(EMPTY_CART);
       setError("");
       return;
@@ -92,7 +95,7 @@ export function CartProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, [request, token]);
+  }, [request, token, user?.role]);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,8 +110,9 @@ export function CartProvider({ children }) {
   }, [refresh]);
 
   const refreshOrders = useCallback(async () => {
-    if (!token) {
+    if (!token || user?.role !== "customer") {
       setOrders([]);
+      setOrdersLoading(false);
       return;
     }
     setOrdersLoading(true);
@@ -118,7 +122,7 @@ export function CartProvider({ children }) {
       });
       const data = await response.json().catch(() => []);
       if (response.status === 401 || response.status === 403) {
-        handleUnauthorized(response.status);
+        handleUnauthorized(response.status, data.message);
         setOrders([]);
       } else if (response.ok) {
         setOrders(Array.isArray(data) ? data : []);
@@ -126,7 +130,7 @@ export function CartProvider({ children }) {
     } finally {
       setOrdersLoading(false);
     }
-  }, [handleUnauthorized, token]);
+  }, [handleUnauthorized, token, user?.role]);
 
   useEffect(() => {
     let cancelled = false;

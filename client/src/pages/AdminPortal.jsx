@@ -441,11 +441,18 @@ export default function AdminPortal() {
                                     type="button"
                                     onClick={async () => {
                                       try {
-                                        await api(`/api/admin/sellers/${s.id}/review`, {
+                                        const result = await api(`/api/admin/sellers/${s.id}/review`, {
                                           method: "PATCH",
                                           body: JSON.stringify({ action: "approve" }),
                                         });
-                                        showToast("Seller approved.", "success");
+                                        if (result.seller_login_id) {
+                                          showToast(
+                                            `Seller approved. Seller ID: ${result.seller_login_id}. The applicant can finish setup in their BuyWise account.`,
+                                            "success"
+                                          );
+                                        } else {
+                                          showToast("Seller status updated.", "success");
+                                        }
                                         await loadCore();
                                       } catch (err) {
                                         showToast(err.message, "error");
@@ -464,11 +471,16 @@ export default function AdminPortal() {
                                         title: `Reject ${s.store_name}?`,
                                         requireReason: true,
                                         onConfirm: async (reason) => {
-                                          await api(`/api/admin/sellers/${s.id}/review`, {
+                                          const result = await api(`/api/admin/sellers/${s.id}/review`, {
                                             method: "PATCH",
                                             body: JSON.stringify({ action: "reject", reason }),
                                           });
-                                          showToast("Seller rejected.", "success");
+                                          showToast(
+                                            result.email_notification?.sent
+                                              ? "Seller rejected and email sent."
+                                              : "Seller rejected, but the email was not delivered. Check SMTP configuration.",
+                                            result.email_notification?.sent ? "success" : "error"
+                                          );
                                           await loadCore();
                                         },
                                       })

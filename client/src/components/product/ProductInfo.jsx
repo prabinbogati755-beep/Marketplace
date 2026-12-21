@@ -7,6 +7,7 @@ import { useCart } from "../../hooks/useCart";
 import { useToast } from "../../hooks/useToast";
 import { useWishlist } from "../../hooks/useWishlist";
 import { useLanguage } from "../../hooks/useLanguage";
+import { useCustomerActionBlocker } from "../../hooks/useCustomerActionBlocker";
 import DeliveryConfirmModal from "./DeliveryConfirmModal";
 
 const MAX_QUANTITY = 1000;
@@ -16,12 +17,13 @@ function ProductInfo({ product, location }) {
   const [showDelivery, setShowDelivery] = useState(false);
   const [addingToCart, setAddingToCart] = useState(false);
 
-  const { requireAuth, token } = useAuth();
+  const { requireAuth, token, user } = useAuth();
   const navigate = useNavigate();
   const { refresh: refreshCart, addItem } = useCart();
   const toast = useToast();
   const { has: inWishlist, toggle: toggleWishlist } = useWishlist();
   const { t } = useLanguage();
+  const blockCustomerAction = useCustomerActionBlocker();
 
   if (!product) return null;
 
@@ -58,6 +60,13 @@ function ProductInfo({ product, location }) {
   }
 
   function handleAddToCart() {
+    if (
+      blockCustomerAction(
+        "Cart and checkout are only available to customer accounts."
+      )
+    ) {
+      return;
+    }
     requireAuth(async () => {
       setAddingToCart(true);
       try {
@@ -72,6 +81,13 @@ function ProductInfo({ product, location }) {
   }
 
   function handleBuyNow() {
+    if (
+      blockCustomerAction(
+        "Cart and checkout are only available to customer accounts."
+      )
+    ) {
+      return;
+    }
     requireAuth(() => {
       if (!location?.address) {
         document
@@ -132,25 +148,27 @@ function ProductInfo({ product, location }) {
       {summary && <p className="t-body max-w-[52ch]">{summary}</p>}
 
       <div className="pdp-row">
-        <div className="pdp-qty">
-          <button
-            type="button"
-            aria-label={t("decreaseQuantity")}
-            onClick={() => changeQuantity(quantity - 1)}
-            disabled={quantity <= 1}
-          >
-            −
-          </button>
-          <span aria-label={t("quantity")}>{quantity}</span>
-          <button
-            type="button"
-            aria-label={t("increaseQuantity")}
-            onClick={() => changeQuantity(quantity + 1)}
-            disabled={quantity >= MAX_QUANTITY}
-          >
-            +
-          </button>
-        </div>
+        {(!user || user.role === "customer") && (
+          <div className="pdp-qty">
+            <button
+              type="button"
+              aria-label={t("decreaseQuantity")}
+              onClick={() => changeQuantity(quantity - 1)}
+              disabled={quantity <= 1}
+            >
+              −
+            </button>
+            <span aria-label={t("quantity")}>{quantity}</span>
+            <button
+              type="button"
+              aria-label={t("increaseQuantity")}
+              onClick={() => changeQuantity(quantity + 1)}
+              disabled={quantity >= MAX_QUANTITY}
+            >
+              +
+            </button>
+          </div>
+        )}
 
         <button
           type="button"
@@ -173,9 +191,19 @@ function ProductInfo({ product, location }) {
 
       <button
         type="button"
-        onClick={() =>
-          requireAuth(() => toggleWishlist(product.id), t("loginToWishlist"))
-        }
+        onClick={() => {
+          if (
+            blockCustomerAction(
+              "Wishlists are only available to customer accounts."
+            )
+          ) {
+            return;
+          }
+          requireAuth(
+            () => toggleWishlist(product.id),
+            t("loginToWishlist")
+          );
+        }}
         aria-pressed={liked}
         className="t-small flex w-fit items-center gap-2"
         style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }}
@@ -186,9 +214,26 @@ function ProductInfo({ product, location }) {
 
       <div>
         <p className="t-label">Deliver to</p>
-        <p className="t-small mt-2">
-          {location?.address || t("setYourLocation")}
-        </p>
+        <button
+          type="button"
+          className="t-small mt-2 text-left"
+          onClick={() => {
+            if (
+              blockCustomerAction(
+                "Delivery location is only available to customer accounts."
+              )
+            ) {
+              return;
+            }
+            document
+              .getElementById("bw-location")
+              ?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }}
+        >
+          {user && user.role !== "customer"
+            ? "Delivery location is for customer accounts."
+            : location?.address || t("setYourLocation")}
+        </button>
       </div>
 
       {showDelivery && (

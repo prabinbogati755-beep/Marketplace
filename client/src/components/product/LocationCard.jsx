@@ -15,6 +15,8 @@ import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
 
 import { useLanguage } from "../../hooks/useLanguage";
+import { useAuth } from "../../hooks/useAuth";
+import { useCustomerActionBlocker } from "../../hooks/useCustomerActionBlocker";
 import { saveLocation } from "../../lib/location";
 
 const pinIcon = L.icon({
@@ -93,6 +95,8 @@ function MapController({ position, onPick }) {
 
 export default function LocationCard({ location, onConfirm }) {
   const { t } = useLanguage();
+  const { user } = useAuth();
+  const blockCustomerAction = useCustomerActionBlocker();
   const [draft, setDraft] = useState(
     location || { lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1], address: "", landmark: "" }
   );
@@ -191,6 +195,38 @@ export default function LocationCard({ location, onConfirm }) {
     typeof draft?.lng === "number" ? draft.lng : DEFAULT_CENTER[1],
   ];
   const activeLayer = MAP_LAYERS[mode];
+
+  if (user && user.role !== "customer") {
+    return (
+      <section
+        id="bw-location"
+        className="flex flex-col gap-3 rounded-[20px] border border-line bg-page p-5"
+      >
+        <div className="flex items-center gap-3">
+          <span className="grid h-9 w-9 place-items-center rounded-full border border-line bg-panel">
+            <MapPin size={17} />
+          </span>
+          <div>
+            <h3 className="t-label">{t("setYourLocation")}</h3>
+            <p className="t-small mt-1">
+              Delivery location is only available to customer accounts.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn-outline btn-sm w-fit"
+          onClick={() =>
+            blockCustomerAction(
+              "Delivery location is only available to customer accounts."
+            )
+          }
+        >
+          Change location
+        </button>
+      </section>
+    );
+  }
 
   return (
     <div id="bw-location" className="flex flex-col gap-4">

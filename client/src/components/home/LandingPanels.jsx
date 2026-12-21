@@ -7,12 +7,10 @@ import { useAuth } from "../hooks/useAuth";
 import PromoPanels from "../components/home/PromoPanels";
 import "./Landing.css";
 
-function getRoleLandingPath(user, seller) {
+function getRoleLandingPath(user) {
   if (!user) return "/home";
   if (user.role === "admin") return "/admin/dashboard";
-  if (user.role === "seller" || seller?.status === "approved") {
-    return "/seller/products";
-  }
+  if (user.role === "seller") return "/seller/products";
   return "/home";
 }
 
@@ -157,12 +155,12 @@ function AuthCard({ onSuccess }) {
             <label className="auth-field">
               <Mail />
               <input
-                type="email"
-                name="email"
+                type={isSignup ? "email" : "text"}
+                name={isSignup ? "email" : "identifier"}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address"
-                autoComplete="email"
+                autoComplete={isSignup ? "email" : "username"}
                 required
               />
             </label>
@@ -195,7 +193,6 @@ function AuthCard({ onSuccess }) {
                 {error}
               </p>
             )}
-
             <button type="submit" disabled={submitting} className="btn w-full">
               {submitting
                 ? "Please wait..."
@@ -231,11 +228,11 @@ function AuthCard({ onSuccess }) {
 }
 
 export default function Landing() {
-  const { user, seller, loading } = useAuth();
+  const { user, loading } = useAuth();
   const navigate = useNavigate();
 
   if (!loading && user) {
-    return <Navigate to={getRoleLandingPath(user, seller)} replace />;
+    return <Navigate to={getRoleLandingPath(user)} replace />;
   }
 
   return (

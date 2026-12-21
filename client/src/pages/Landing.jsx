@@ -4,21 +4,19 @@ import { useAuth } from "../hooks/useAuth";
 import AuthCard from "../components/AuthCard";
 import "./Landing.css";
 
-function getRoleLandingPath(user, seller) {
+function getRoleLandingPath(user) {
   if (!user) return "/home";
   if (user.role === "admin") return "/admin/dashboard";
-  if (user.role === "seller" || seller?.status === "approved") {
-    return "/seller/products";
-  }
+  if (user.role === "seller") return "/seller/products";
   return "/home";
 }
 
 export default function Landing() {
-  const { user, seller, loading } = useAuth();
+  const { user, loading, profileOpen } = useAuth();
   const navigate = useNavigate();
 
-  if (!loading && user) {
-    return <Navigate to={getRoleLandingPath(user, seller)} replace />;
+  if (!loading && user && !profileOpen) {
+    return <Navigate to={getRoleLandingPath(user)} replace />;
   }
 
   return (
@@ -90,10 +88,8 @@ export default function Landing() {
         {/* RIGHT SIDE - LOGIN CARD */}
         <aside
           className="
-            order-2 flex min-h-[520px]
+            order-2 flex min-w-0
             xl:col-start-2 xl:row-start-1
-            xl:h-[calc(100dvh-3rem)]
-            xl:min-h-0
           "
         >
           <AuthCard
