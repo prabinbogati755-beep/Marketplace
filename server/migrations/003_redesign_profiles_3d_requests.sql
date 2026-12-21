@@ -1,18 +1,17 @@
--- BuyWise Redesign Migration: Profile Avatars, Product Soft Delete, and 3D Model Requests
--- Idempotent & Non-Destructive
+-- BuyWise profile, product soft-delete, 3D request, and mesh metadata schema.
+-- Safe to re-run: only adds missing columns, tables, and indexes.
 
--- 1. Profile avatar columns on users
-ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_object_key TEXT;
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS avatar_url TEXT,
+  ADD COLUMN IF NOT EXISTS avatar_object_key TEXT;
 
--- 2. Soft-delete support on products to preserve order/cart history
-ALTER TABLE products ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE products ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+ALTER TABLE products
+  ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_products_active_visible
   ON products (is_deleted, is_active, status, created_at DESC);
 
--- 3. 3D Model Requests workflow (Seller -> Admin -> Customer)
 CREATE TABLE IF NOT EXISTS product_3d_requests (
   id SERIAL PRIMARY KEY,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
@@ -32,10 +31,8 @@ CREATE TABLE IF NOT EXISTS product_3d_requests (
 
 CREATE INDEX IF NOT EXISTS idx_product_3d_requests_product_id
   ON product_3d_requests (product_id);
-
 CREATE INDEX IF NOT EXISTS idx_product_3d_requests_seller_id
   ON product_3d_requests (seller_id);
-
 CREATE INDEX IF NOT EXISTS idx_product_3d_requests_status
   ON product_3d_requests (status);
 
