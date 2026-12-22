@@ -27,8 +27,8 @@ exports.uploadFile = async (req, res) => {
   const role = req.userRole;
   const userId = req.userId;
 
-  if (kind === "model_3d" && role !== "admin") {
-    return res.status(403).json({ message: "Only admins can upload 3D model files." });
+  if (kind === "model_3d" && role !== "admin" && role !== "seller") {
+    return res.status(403).json({ message: "Only sellers or admins can upload 3D model files." });
   }
   if (kind === "product_image" && !["seller", "admin"].includes(role)) {
     return res.status(403).json({ message: "Only sellers or admins can upload product images." });
@@ -56,7 +56,9 @@ exports.uploadFile = async (req, res) => {
     kind === "model_3d"
       ? req.body?.productId
         ? `product-${req.body.productId}`
-        : "admin"
+        : role === "seller"
+          ? `seller-${userId}`
+          : "admin"
       : `user-${userId}`;
   const folder =
     kind === "model_3d"

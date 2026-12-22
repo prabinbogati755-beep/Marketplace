@@ -12,6 +12,8 @@ import {
   Phone,
   Headphones,
   KeyRound,
+  Eye,
+  EyeOff,
   X,
 } from "lucide-react";
 
@@ -128,8 +130,11 @@ function Navbar() {
   const [sellerStatusError, setSellerStatusError] = useState("");
   const [sellerSetupPassword, setSellerSetupPassword] = useState("");
   const [sellerSetupConfirm, setSellerSetupConfirm] = useState("");
+  const [showSellerSetupPassword, setShowSellerSetupPassword] = useState(false);
+  const [showSellerSetupConfirm, setShowSellerSetupConfirm] = useState(false);
   const [sellerSetupSubmitting, setSellerSetupSubmitting] = useState(false);
   const [sellerSetupError, setSellerSetupError] = useState("");
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   const wishRef = useRef(null);
   const navigate = useNavigate();
@@ -143,6 +148,15 @@ function Navbar() {
   const { language, setLanguage, t } = useLanguage();
 
   const [catalogProducts, setCatalogProducts] = useState([]);
+
+  useEffect(() => {
+    if (!logoutConfirmOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setLogoutConfirmOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [logoutConfirmOpen]);
 
   useEffect(() => {
     if (!sellerModalOpen || !user || !token) return undefined;
@@ -614,10 +628,7 @@ function Navbar() {
 
               <button
                 type="button"
-                onClick={() => {
-                  logout();
-                  navigate("/");
-                }}
+                onClick={() => setLogoutConfirmOpen(true)}
                 className="rounded-full bg-yellow-400 px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-yellow-300 md:text-sm"
               >
                 {t("logout")}
@@ -692,6 +703,50 @@ function Navbar() {
           </button>
         </div>
       </div>
+
+      {logoutConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setLogoutConfirmOpen(false)}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="logout-confirm-title"
+            aria-describedby="logout-confirm-message"
+            className="w-full max-w-sm rounded-[28px] border border-[#D9D9D5] bg-[#F5F5F2] p-7 text-center shadow-2xl sm:p-9"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <p className="t-label">BuyWise</p>
+            <h2 id="logout-confirm-title" className="mt-5 text-2xl font-light text-[#111111]">
+              Log out?
+            </h2>
+            <p id="logout-confirm-message" className="mt-2 text-sm text-[#555555]">
+              Are you sure you want to log out of your account?
+            </p>
+            <div className="mt-7 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="btn-outline"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLogoutConfirmOpen(false);
+                  logout();
+                  navigate("/", { replace: true });
+                }}
+                className="rounded-full bg-yellow-400 px-5 py-2 text-sm font-semibold text-black transition hover:bg-yellow-300"
+              >
+                Log out
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Support Modal */}
       {supportOpen && (
@@ -783,10 +838,10 @@ function Navbar() {
                   Your application is approved. Your Seller ID is{" "}
                   <strong>{seller.seller_login_id}</strong>. Choose a separate password to finish setup.
                 </p>
-                <label className="seller-apply-field">
+                <label className="seller-apply-field seller-password-field">
                   <KeyRound size={18} aria-hidden="true" />
                   <input
-                    type="password"
+                    type={showSellerSetupPassword ? "text" : "password"}
                     autoComplete="new-password"
                     minLength={8}
                     maxLength={128}
@@ -795,11 +850,20 @@ function Navbar() {
                     onChange={(event) => setSellerSetupPassword(event.target.value)}
                     placeholder="Choose a password (8+ characters)"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowSellerSetupPassword((visible) => !visible)}
+                    aria-label={showSellerSetupPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showSellerSetupPassword}
+                    className="auth-eye"
+                  >
+                    {showSellerSetupPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </label>
-                <label className="seller-apply-field">
+                <label className="seller-apply-field seller-password-field">
                   <KeyRound size={18} aria-hidden="true" />
                   <input
-                    type="password"
+                    type={showSellerSetupConfirm ? "text" : "password"}
                     autoComplete="new-password"
                     minLength={8}
                     maxLength={128}
@@ -808,6 +872,15 @@ function Navbar() {
                     onChange={(event) => setSellerSetupConfirm(event.target.value)}
                     placeholder="Confirm password"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowSellerSetupConfirm((visible) => !visible)}
+                    aria-label={showSellerSetupConfirm ? "Hide password" : "Show password"}
+                    aria-pressed={showSellerSetupConfirm}
+                    className="auth-eye"
+                  >
+                    {showSellerSetupConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </label>
                 {sellerSetupError && (
                   <p className="seller-apply-pending" role="alert">{sellerSetupError}</p>

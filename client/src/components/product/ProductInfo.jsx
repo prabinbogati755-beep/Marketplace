@@ -16,6 +16,11 @@ function ProductInfo({ product, location }) {
   const [quantity, setQuantity] = useState(1);
   const [showDelivery, setShowDelivery] = useState(false);
   const [addingToCart, setAddingToCart] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState("");
+  const [reportMessage, setReportMessage] = useState("");
+  const [reportSending, setReportSending] = useState(false);
+  const [reportSent, setReportSent] = useState(false);
 
   const { requireAuth, token, user } = useAuth();
   const navigate = useNavigate();
@@ -129,6 +134,37 @@ function ProductInfo({ product, location }) {
 
   const brandCat = [product.brand, product.category].filter(Boolean).join(" · ");
 
+  async function sendProductReport() {
+    if (!user || user.role !== "customer") return;
+    if (reportSending || reportSent) return;
+    if (!reportReason.trim() || !reportMessage.trim()) {
+      toast("Please choose a reason and add a message.", "error");
+      return;
+    }
+    setReportSending(true);
+    try {
+      const res = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          target_type: "product",
+          target_id: product.id,
+          reason: reportReason,
+          description: reportMessage,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || "Could not send report.");
+      setReportSent(true);
+      setReportOpen(false);
+      toast("Report sent.", "success");
+    } catch (error) {
+      toast(error.message || "Could not send report.", "error");
+    } finally {
+      setReportSending(false);
+    }
+  }
+
   return (
     <div className="pdp-info">
       <div>
@@ -212,6 +248,12 @@ function ProductInfo({ product, location }) {
         <span>{liked ? t("inWishlist") : t("addToWishlist")}</span>
       </button>
 
+      {(!user || user.role === "customer") && (
+        <button type="button" onClick={() => requireAuth(() => setReportOpen(true), "Please log in to report this product.")} className="btn-outline mt-3">
+          Report product
+        </button>
+      )}
+
       <div>
         <p className="t-label">Deliver to</p>
         <button
@@ -248,6 +290,30 @@ function ProductInfo({ product, location }) {
           }}
           onDone={placeOrder}
         />
+      )}
+
+      {reportOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" onClick={() => setReportOpen(false)}>
+          <div className="w-full max-w-md rounded-[36px] bg-[#f7f5ee] p-8" onClick={(event) => event.stopPropagation()}>
+            <h2 className="text-center text-2xl font-light">Report a problem</h2>
+            <label className="mt-6 block t-small">Reason
+              <select value={reportReason} onChange={(event) => setReportReason(event.target.value)} className="mt-2 w-full border-0 border-b border-slate-400 bg-transparent py-3">
+                <option value="">Choose a reason</option>
+                <option>Wrong item received</option>
+                <option>Damaged item</option>
+                <option>Misleading product information</option>
+                <option>Counterfeit or prohibited item</option>
+              </select>
+            </label>
+            <label className="mt-5 block t-small">Message
+              <textarea value={reportMessage} onChange={(event) => setReportMessage(event.target.value)} rows={4} className="mt-2 w-full border-0 border-b border-slate-400 bg-transparent" />
+            </label>
+            <div className="mt-6 flex gap-3">
+              <button type="button" onClick={() => setReportOpen(false)} className="btn-outline flex-1">Cancel</button>
+              <button type="button" disabled={reportSending || reportSent} onClick={sendProductReport} className="btn-outline flex-1">{reportSent ? "Sent" : reportSending ? "Sending..." : "Send report"}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -414,6 +414,13 @@ exports.moderateProduct = async (req, res) => {
         type: "moderation",
         link: "/seller",
       });
+      if ((action === "reject" || action === "request_correction") && reason) {
+        await pool.query(
+          `INSERT INTO reports (target_type, target_id, reason, description, seller_id, product_id, title, source)
+           VALUES ('product', $1, $2, $3, $4, $1, $5, 'admin');`,
+          [id, `${action === "reject" ? "Product rejected" : "Product correction requested"}: ${prod.name}`, reason, prod.seller_id, `${prod.name} - ${action === "reject" ? "Rejected" : "Correction requested"}`]
+        );
+      }
     }
 
     await logAudit(pool, {

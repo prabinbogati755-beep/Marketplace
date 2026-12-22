@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, Phone, User } from "lucide-react";
 
@@ -17,7 +17,7 @@ export default function AuthCard({
   onSuccess,
   notice = "",
 }) {
-  const { login, signup, sendOtp, verifyOtp, closeAuthModal } = useAuth();
+  const { login, loginWithGoogle, signup, sendOtp, verifyOtp, closeAuthModal } = useAuth();
   const navigate = useNavigate();
 
   const [tab, setTab] = useState(initialTab);
@@ -31,10 +31,82 @@ export default function AuthCard({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const googleButtonRef = useRef(null);
+  const googleResponseHandler = useRef(null);
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
   const isSignup = tab === "signup";
   const isPhone = method === "phone";
   const isSeller = method === "seller";
+
+  useEffect(() => {
+    googleResponseHandler.current = async (response) => {
+      setError("");
+      setSubmitting(true);
+      try {
+        const loggedUser = await loginWithGoogle(
+          response.credential,
+          isSeller ? "seller" : "customer"
+        );
+        if (onSuccess) {
+          onSuccess(loggedUser);
+        } else {
+          navigate(getRoleLandingPath(loggedUser), { replace: true });
+        }
+      } catch (err) {
+        setError(err.message || "Google sign-in failed. Please try again.");
+      } finally {
+        setSubmitting(false);
+      }
+    };
+  }, [isSeller, loginWithGoogle, navigate, onSuccess]);
+
+  useEffect(() => {
+    if (!googleClientId || isPhone || !googleButtonRef.current) return undefined;
+
+    let cancelled = false;
+    let script = null;
+    const initializeGoogleSignIn = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleButtonRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (response) => googleResponseHandler.current?.(response),
+      });
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        theme: "outline",
+        size: "large",
+        shape: "pill",
+        text: "continue_with",
+        width: "340",
+      });
+    };
+    const onLoad = () => initializeGoogleSignIn();
+    const onError = () => {
+      if (!cancelled) setError("Google sign-in could not be loaded. Please try again.");
+    };
+
+    if (window.google?.accounts?.id) {
+      initializeGoogleSignIn();
+    } else {
+      script = document.querySelector('script[data-google-identity]');
+      if (!script) {
+        script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.dataset.googleIdentity = "true";
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", onLoad);
+      script.addEventListener("error", onError, { once: true });
+    }
+
+    return () => {
+      cancelled = true;
+      script?.removeEventListener("load", onLoad);
+      script?.removeEventListener("error", onError);
+    };
+  }, [googleClientId, isPhone]);
 
   function switchTab(next) {
     setTab(next);
@@ -367,6 +439,11 @@ export default function AuthCard({
               {isSignup ? "Login" : "Sign up"}
             </button>
           </p>
+          {googleClientId && !isPhone && (
+            <div className="mt-4 flex flex-col items-center gap-2">
+              <div ref={googleButtonRef} className="min-h-10" />
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -10,6 +10,8 @@ import {
   Trash2,
   Upload,
   X,
+  LayoutDashboard,
+  FileText,
 } from "lucide-react";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
@@ -17,7 +19,9 @@ import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
 
 const NAV_ITEMS = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "products", label: "My Products", icon: Package },
+  { id: "reports", label: "Reports", icon: FileText },
 ];
 
 const money = (value) =>
@@ -60,18 +64,26 @@ function fileToDataUrl(file) {
   });
 }
 
+function createSubmissionId() {
+  if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export default function SellerPortal() {
   const { token, user, seller } = useAuth();
   const { showToast } = useToast();
 
-  const [section, setSection] = useState("products");
+  const suspendedSeller = user?.role === "seller" && user?.status === "suspended";
+  const [section, setSection] = useState(suspendedSeller ? "reports" : "products");
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [sellerDashboard, setSellerDashboard] = useState(null);
+  const [reports, setReports] = useState([]);
+  const [selectedReportId, setSelectedReportId] = useState(null);
 
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
   const [selected, setSelected] = useState(null);
 
   // Add Product modal state
@@ -81,6 +93,10 @@ export default function SellerPortal() {
     category_id: "",
     price: "",
     short_description: "",
+    description_points: "",
+    specifications: [],
+    model_3d: "",
+    model_3d_name: "",
     request_3d: false,
     seller_note: "",
   });
@@ -88,10 +104,13 @@ export default function SellerPortal() {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [submissionId, setSubmissionId] = useState(() => createSubmissionId());
+  const [publishSuccessOpen, setPublishSuccessOpen] = useState(false);
 
   // Delete confirmation modal state
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [removeSuccessOpen, setRemoveSuccessOpen] = useState(false);
 
   // Request 3D for existing product
   const [requesting3dId, setRequesting3dId] = useState(null);
@@ -136,24 +155,59 @@ export default function SellerPortal() {
   }, [api, token]);
 
   useEffect(() => {
+    if (suspendedSeller) return undefined;
     Promise.resolve().then(() => {
       loadData();
     });
-  }, [loadData]);
+    return undefined;
+  }, [loadData, suspendedSeller]);
+
+  useEffect(() => {
+    if (!token) return;
+    const loadSellerSections = async () => {
+      try {
+        if (!suspendedSeller) {
+          try {
+            const dashboardRes = await api("/api/seller/dashboard");
+            setSellerDashboard(dashboardRes);
+          } catch {
+            setSellerDashboard(null);
+          }
+        }
+        const reportsRes = await api("/api/seller/reports");
+        const nextReports = Array.isArray(reportsRes) ? reportsRes : [];
+        setReports(nextReports);
+        setSelectedReportId((current) => current || nextReports[0]?.id || null);
+      } catch {
+        // Section loading errors are shown by their own empty states.
+      }
+    };
+    loadSellerSections();
+    const interval = window.setInterval(loadSellerSections, 10_000);
+    return () => window.clearInterval(interval);
+  }, [api, suspendedSeller, token]);
+
+  useEffect(() => {
+    if (suspendedSeller) return undefined;
+    const interval = window.setInterval(loadData, 10_000);
+    const handleFocus = () => loadData();
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+    };
+  }, [loadData, suspendedSeller]);
 
   const filteredProducts = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return products.filter((p) => {
-      if (statusFilter !== "all" && String(p.status || "").toLowerCase() !== statusFilter) {
-        return false;
-      }
       if (!needle) return true;
       return (
         String(p.name || "").toLowerCase().includes(needle) ||
         String(p.category || "").toLowerCase().includes(needle)
       );
     });
-  }, [products, query, statusFilter]);
+  }, [products, query]);
 
   async function handleImageFiles(event) {
     const files = Array.from(event.target.files || []);
@@ -198,6 +252,44 @@ export default function SellerPortal() {
     }
   }
 
+  async function handleModelFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setFormError("");
+    if (!file.name.toLowerCase().endsWith(".glb")) {
+      setFormError("Only .glb 3D model files are allowed.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setFormError("3D model must not exceed 25 MB.");
+      event.target.value = "";
+      return;
+    }
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      const uploaded = await api("/api/uploads/file", {
+        method: "POST",
+        body: JSON.stringify({
+          kind: "model_3d",
+          fileName: file.name,
+          mimeType: "model/gltf-binary",
+          data: dataUrl,
+        }),
+      });
+      setForm((prev) => ({
+        ...prev,
+        model_3d: uploaded.url,
+        model_3d_name: file.name,
+        request_3d: false,
+      }));
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      event.target.value = "";
+    }
+  }
+
   function moveImage(index, direction) {
     setUploadedImages((prev) => {
       const target = index + direction;
@@ -219,11 +311,16 @@ export default function SellerPortal() {
       category_id: categories[0]?.id ? String(categories[0].id) : "",
       price: "",
       short_description: "",
+      description_points: "",
+      specifications: [],
+      model_3d: "",
+      model_3d_name: "",
       request_3d: false,
       seller_note: "",
     });
     setUploadedImages([]);
     setFormError("");
+    setSubmissionId(createSubmissionId());
   }
 
   async function handleCreateProduct(event) {
@@ -252,18 +349,23 @@ export default function SellerPortal() {
       await api("/api/seller/products", {
         method: "POST",
         body: JSON.stringify({
+          submission_id: submissionId,
           name: form.name.trim(),
           category_id: Number(form.category_id),
           price: Number(form.price),
           short_description: form.short_description.trim(),
+          description: form.description_points
+            .split("\n").map((point) => point.trim()).filter(Boolean).join("\n"),
+          specifications: form.specifications,
+          model_3d: form.model_3d,
           images: uploadedImages.map((img) => img.url),
           request_3d: form.request_3d,
           seller_note: form.request_3d ? form.seller_note.trim() : "",
         }),
       });
-      showToast("Product submitted.", "success");
       setAddOpen(false);
       resetForm();
+      setPublishSuccessOpen(true);
       await loadData();
     } catch (err) {
       setFormError(err.message);
@@ -282,6 +384,7 @@ export default function SellerPortal() {
       showToast(res.message || "Product removed.", "success");
       setDeleteTarget(null);
       if (selected?.id === deleteTarget.id) setSelected(null);
+      setRemoveSuccessOpen(true);
       await loadData();
     } catch (err) {
       showToast(err.message, "error");
@@ -310,10 +413,72 @@ export default function SellerPortal() {
     <DashboardShell
       title="My Products"
       subtitle={seller?.store_name || user?.name || "Seller"}
-      items={NAV_ITEMS}
+      items={suspendedSeller ? NAV_ITEMS.filter((item) => item.id === "reports") : NAV_ITEMS}
       active={section}
       onChange={setSection}
+      sellerStyle
     >
+      {suspendedSeller && section !== "reports" ? null : section === "dashboard" && !suspendedSeller ? (
+        <div className="space-y-5">
+          <div className="flex items-end justify-between">
+            <div>
+              <h2 className="text-3xl font-light">Dashboard</h2>
+              <p className="t-small mt-1">Your items and sales.</p>
+            </div>
+            <button type="button" onClick={() => {
+              const rows = sellerDashboard?.items || [];
+              const csv = [
+                ["Name","Category","Date added","Date removed","Price","Units sold","Earned"],
+                ...rows.map((p) => [p.name,p.category,p.created_at,p.deleted_at,p.price,p.units_sold,p.earned]),
+              ].map((row) => row.map((v) => `"${String(v ?? "").replaceAll('"','""')}"`).join(",")).join("\n");
+              const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+              const a = document.createElement("a");
+              a.href=url; a.download="buywise-seller-dashboard.csv"; a.click();
+              URL.revokeObjectURL(url);
+            }} className="rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em]">Download CSV</button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ["Items added", sellerDashboard?.listings?.total_listings ?? 0],
+              ["Units sold", sellerDashboard?.financials?.items_sold ?? 0],
+              ["Money earned", money(sellerDashboard?.financials?.gross_sales)],
+              ["Removed", sellerDashboard?.removed ?? 0],
+            ].map(([label,value]) => (
+              <div key={label} className="rounded-[32px] border border-slate-200 bg-white p-5">
+                <p className="t-small">{label}</p>
+                <p className="mt-3 text-3xl font-light">{value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="rounded-[32px] border border-slate-200 bg-white p-5 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr><th className="p-3">Item</th><th>Date added</th><th>Date removed</th><th>Price</th><th>Units sold</th><th>Earned</th></tr></thead>
+              <tbody>{(sellerDashboard?.items || []).map((p) => (
+                <tr key={p.id} className="border-t"><td className="p-3">{p.name}</td><td>{formatDate(p.created_at)}</td><td>{formatDate(p.deleted_at)}</td><td>{money(p.price)}</td><td>{p.units_sold}</td><td>{money(p.earned)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </div>
+      ) : section === "reports" ? (
+        <div className="rounded-[32px] border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between"><h2 className="text-3xl font-light">Reports</h2><button type="button" onClick={() => {
+            const csv = [["Date","Title","Product","Message"], ...reports.map((r)=>[r.created_at,r.title,r.product_name,r.description||r.reason])].map(row=>row.map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(",")).join("\n");
+            const url=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); const a=document.createElement("a"); a.href=url;a.download="buywise-seller-reports.csv";a.click();URL.revokeObjectURL(url);
+          }} className="rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em]">Download CSV</button></div>
+          {reports.length === 0 ? <p className="p-10 text-center t-small">No reports.</p> : (
+            <div className="mt-5 grid gap-4 md:grid-cols-[280px_1fr]">
+              <div className="space-y-2">{reports.map((r)=>(
+                <button key={r.id} type="button" onClick={async()=>{setSelectedReportId(r.id); try{await api(`/api/seller/reports/${r.id}/read`,{method:"PATCH"}); setReports((prev)=>prev.map((x)=>x.id===r.id?{...x,is_read:true}:x));}catch (err) { showToast(err.message || "Could not update report.", "error"); }}} className={`w-full rounded-2xl border p-3 text-left ${selectedReportId === r.id ? "bg-[#fff1e0]" : ""}`}>
+                  <div className="flex justify-between gap-2"><strong className="text-sm">{r.title || r.reason}</strong>{!r.is_read && <span className="h-2 w-2 rounded-full bg-orange-500"/>}</div>                  <p className="t-small">{formatDate(r.created_at)}</p>
+                </button>
+              ))}</div>
+              {(() => { const selectedReport = reports.find((report) => report.id === selectedReportId) || reports[0]; return (
+                <div className="rounded-2xl border p-5"><p className="t-small">{formatDate(selectedReport?.created_at)}</p><h3 className="mt-2 text-xl">{selectedReport?.title || selectedReport?.reason}</h3><p className="mt-4 text-sm">{selectedReport?.description || selectedReport?.reason}</p></div>
+              ); })()}
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="space-y-4">
           {/* Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -329,36 +494,25 @@ export default function SellerPortal() {
                 resetForm();
                 setAddOpen(true);
               }}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#131921] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+              className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900"
             >
               <Plus size={16} />
               <span>Add Product</span>
             </button>
           </div>
 
-          {/* Search & Status Filter */}
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-            <div className="relative min-w-[200px] flex-1">
+          {/* Search */}
+          <div className="w-full max-w-[420px] rounded-full border border-slate-200 bg-white p-2">
+            <div className="relative">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search products by name or category..."
-                className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+                className="w-full rounded-full border-0 bg-transparent py-2 pl-9 pr-3 text-sm outline-none"
               />
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              aria-label="Filter by product status"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
-            >
-              <option value="all">All statuses</option>
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-              <option value="rejected">Rejected</option>
-            </select>
           </div>
 
           {/* Main Content: Table + Detail Panel */}
@@ -549,30 +703,31 @@ export default function SellerPortal() {
             </div>
           )}
         </div>
+      )}
 
       {/* Add Product Modal (same page) */}
       {addOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6"
           onClick={() => setAddOpen(false)}
         >
           <div
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+            className="seller-add-modal max-h-[92vh] w-full max-w-[620px] overflow-y-auto rounded-[36px] bg-[#f7f5ee] px-5 py-7 shadow-2xl sm:px-10 sm:py-9"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h2 className="text-lg font-bold text-slate-900">Add Product</h2>
+            <div className="relative text-center">
+              <h2 className="text-[clamp(1.75rem,4vw,2.25rem)] font-light tracking-tight text-slate-900">Add Product</h2>
               <button
                 type="button"
                 onClick={() => setAddOpen(false)}
                 aria-label="Close Add Product modal"
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100"
+                className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateProduct} className="mt-4 space-y-4">
+            <form onSubmit={handleCreateProduct} className="mt-7 space-y-5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Product name</label>
                 <input
@@ -622,7 +777,7 @@ export default function SellerPortal() {
                 <label className="block text-xs font-semibold text-slate-700">
                   Product images (1–6 images, JPG/PNG/WEBP)
                 </label>
-                <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-sm text-slate-600 hover:border-blue-400 hover:bg-blue-50/40">
+                <label className="seller-upload-control mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-full border border-dashed border-slate-400 px-4 py-4 text-sm text-slate-600">
                   {uploadingImages ? (
                     <Loader2 size={18} className="animate-spin text-blue-600" />
                   ) : (
@@ -695,13 +850,47 @@ export default function SellerPortal() {
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Description points (optional)</label>
+                <textarea
+                  rows={4}
+                  value={form.description_points}
+                  onChange={(e) => setForm({ ...form, description_points: e.target.value })}
+                  placeholder={"One point per line\ne.g. 40 hour battery life\ne.g. Foldable design"}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-700">Specifications (optional)</p>
+                {form.specifications.map((spec, index) => (
+                  <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                    <input value={spec.specification_name || ""} onChange={(e) => setForm((prev) => ({ ...prev, specifications: prev.specifications.map((item, i) => i === index ? { ...item, specification_name: e.target.value } : item) }))} placeholder="Name" className="border-b border-slate-300 bg-transparent py-2 text-sm" />
+                    <input value={spec.specification_value || ""} onChange={(e) => setForm((prev) => ({ ...prev, specifications: prev.specifications.map((item, i) => i === index ? { ...item, specification_value: e.target.value } : item) }))} placeholder="Value" className="border-b border-slate-300 bg-transparent py-2 text-sm" />
+                    <button type="button" onClick={() => setForm((prev) => ({ ...prev, specifications: prev.specifications.filter((_, i) => i !== index) }))} className="rounded-full border px-3">×</button>
+                  </div>
+                ))}
+                <button type="button" onClick={() => setForm((prev) => ({ ...prev, specifications: [...prev.specifications, { specification_name: "", specification_value: "" }] }))} className="rounded-full border border-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-[0.16em]">+ Add specification</button>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-700">3D model (optional)</p>
+                <label className="inline-flex cursor-pointer rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.16em]">
+                  Upload my model
+                  <input type="file" accept=".glb,model/gltf-binary" onChange={handleModelFile} className="hidden" />
+                </label>
+                {form.model_3d_name && (
+                  <button type="button" onClick={() => setForm((prev) => ({ ...prev, model_3d: "", model_3d_name: "" }))} className="block t-small">{form.model_3d_name} ×</button>
+                )}
+              </div>
+
               {/* Optional 3D Request */}
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="rounded-lg border border-slate-200 bg-transparent p-3">
                 <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800">
                   <input
                     type="checkbox"
                     checked={form.request_3d}
-                    onChange={(e) => setForm({ ...form, request_3d: e.target.checked })}
+                    onChange={(e) => setForm({ ...form, request_3d: e.target.checked, model_3d: e.target.checked ? "" : form.model_3d, model_3d_name: e.target.checked ? "" : form.model_3d_name })}
                     className="h-4 w-4 rounded border-slate-300 text-blue-600"
                   />
                   <span>Request a 3D Model</span>
@@ -723,18 +912,18 @@ export default function SellerPortal() {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse gap-3 pt-3 sm:flex-row sm:justify-center">
                 <button
                   type="button"
                   onClick={() => setAddOpen(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 sm:flex-1"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting || uploadingImages}
-                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                  className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-60 sm:flex-1"
                 >
                   {submitting ? "Creating..." : "Create product"}
                 </button>
@@ -775,6 +964,44 @@ export default function SellerPortal() {
                 {deleting ? "Removing..." : "Remove"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {publishSuccessOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-[36px] bg-[#f7f5ee] p-8 text-center shadow-2xl"
+          >
+            <h3 className="text-2xl font-light text-slate-900">Your item is being added</h3>
+            <p className="mt-3 text-sm text-slate-600">Please refresh or check later.</p>
+            <button
+              type="button"
+              onClick={() => setPublishSuccessOpen(false)}
+              className="mt-6 rounded-full border border-slate-900 px-6 py-2 text-xs font-semibold uppercase tracking-[0.2em]"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+      {removeSuccessOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-[36px] bg-[#f7f5ee] p-8 text-center shadow-2xl"
+          >
+            <h3 className="text-2xl font-light text-slate-900">Your product is being removed</h3>
+            <p className="mt-3 text-sm text-slate-600">Please refresh.</p>
+            <button
+              type="button"
+              onClick={() => setRemoveSuccessOpen(false)}
+              className="mt-6 rounded-full border border-slate-900 px-6 py-2 text-xs font-semibold uppercase tracking-[0.2em]"
+            >
+              OK
+            </button>
           </div>
         </div>
       )}

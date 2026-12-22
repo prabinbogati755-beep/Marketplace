@@ -139,6 +139,14 @@ export default function Home() {
   const [error, setError] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
   const [trendingSeed] = useState(() => Math.floor(Math.random() * 100000) + 1);
+  const [trendingHistory] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("buywise_trending_ids") || "[]");
+      return new Set(Array.isArray(saved) ? saved.map(Number) : []);
+    } catch {
+      return new Set();
+    }
+  });
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -183,16 +191,28 @@ export default function Home() {
 
   const shuffledAll = useMemo(() => {
     if (activeProducts.length === 0) return [];
-    return seededShuffle([...activeProducts], trendingSeed);
-  }, [activeProducts, trendingSeed]);
+    const unseen = activeProducts.filter((product) => !trendingHistory.has(Number(product.id)));
+    const seen = activeProducts.filter((product) => trendingHistory.has(Number(product.id)));
+    return [
+      ...seededShuffle([...unseen], trendingSeed),
+      ...seededShuffle([...seen], trendingSeed + 101),
+    ];
+  }, [activeProducts, trendingHistory, trendingSeed]);
 
   const filteredTrending = useMemo(() => {
     const pool =
       activeFilter === "all"
         ? shuffledAll
         : shuffledAll.filter((p) => categorizeProduct(p) === activeFilter);
-    return pool.slice(0, 8);
+    return pool.slice(0, activeFilter === "all" ? 6 : 5);
   }, [activeFilter, shuffledAll]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "buywise_trending_ids",
+      JSON.stringify(filteredTrending.map((product) => Number(product.id)))
+    );
+  }, [filteredTrending]);
 
   const trendingIds = useMemo(
     () => new Set(filteredTrending.map((p) => p.id)),

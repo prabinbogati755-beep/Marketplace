@@ -11,6 +11,9 @@ const migrations = [
   "004_profile_contacts_seller_accounts.sql",
   "005_r2_storage_quota.sql",
   "006_media_storage_quota.sql",
+  "007_contacts_google_auth.sql",
+  "008_product_submission_id.sql",
+  "009_seller_reports_and_removed_at.sql",
 ];
 
 async function run() {

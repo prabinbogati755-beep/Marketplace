@@ -169,7 +169,7 @@ async function computeSellerFinancials(sellerId) {
 exports.dashboard = async (req, res) => {
   try {
     const sellerId = req.seller.id;
-    const [listingsRes, lowStockRes, financials] = await Promise.all([
+    const [listingsRes, lowStockRes, financials, removedRes, dashboardProducts] = await Promise.all([
       pool.query(
         `SELECT
            COUNT(*) FILTER (WHERE status = 'approved' AND is_active = TRUE)::int AS active_listings,
@@ -186,6 +186,29 @@ exports.dashboard = async (req, res) => {
         [sellerId]
       ),
       computeSellerFinancials(sellerId),
+      pool.query(
+        "SELECT COUNT(*)::int AS removed FROM products WHERE seller_id = $1 AND COALESCE(is_deleted, FALSE) = TRUE;",
+        [sellerId]
+      ),
+      pool.query(
+        `SELECT p.id, p.name, c.name AS category, p.price, p.created_at,
+                COALESCE(p.removed_at, p.deleted_at) AS deleted_at, p.is_deleted,
+                COALESCE(SUM(oi.quantity) FILTER (
+                  WHERE o.status <> 'cancelled' AND COALESCE(r.status, '') <> 'approved'
+                ), 0)::int AS units_sold,
+                COALESCE(SUM(oi.quantity * oi.unit_price) FILTER (
+                  WHERE o.status <> 'cancelled' AND COALESCE(r.status, '') <> 'approved'
+                ), 0)::numeric AS earned
+         FROM products p
+         LEFT JOIN categories c ON c.id = p.category_id
+         LEFT JOIN order_items oi ON oi.product_id = p.id
+         LEFT JOIN orders o ON o.id = oi.order_id
+         LEFT JOIN returns_refunds r ON r.order_id = o.id
+         WHERE p.seller_id = $1
+         GROUP BY p.id, c.name
+         ORDER BY p.created_at DESC;`,
+        [sellerId]
+      ),
     ]);
 
     res.json({
@@ -193,9 +216,48 @@ exports.dashboard = async (req, res) => {
       listings: listingsRes.rows[0],
       low_stock: lowStockRes.rows,
       financials,
+      removed: removedRes.rows[0].removed,
+      items: dashboardProducts.rows,
     });
   } catch (err) {
     console.error("Seller dashboard error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.listReports = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT r.*, p.name AS product_name
+       FROM reports r
+       LEFT JOIN products p ON p.id = r.product_id
+       WHERE r.seller_id = $1
+       ORDER BY r.created_at DESC;`,
+      [req.seller.id]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Seller reports error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.markReportRead = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: "Invalid report." });
+  }
+  try {
+    const { rows } = await pool.query(
+      `UPDATE reports SET is_read = TRUE, updated_at = NOW()
+       WHERE id = $1 AND seller_id = $2
+       RETURNING *;`,
+      [id, req.seller.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ message: "Report not found." });
+    res.json(rows[0]);
+  } catch (err) {
+    console.error("Mark report read error:", err);
     res.status(500).json({ message: "Server Error" });
   }
 };
@@ -239,6 +301,10 @@ exports.listProducts = async (req, res) => {
 
 // POST /api/seller/products
 exports.createProduct = async (req, res) => {
+  const submissionId = String(req.body.submission_id || "").trim();
+  if (!submissionId) {
+    return res.status(400).json({ message: "A submission ID is required." });
+  }
   const name = String(req.body.name || "").trim();
   const brand = String(req.body.brand || req.seller.store_name || "BuyWise Seller").trim();
   const categoryId = Number(req.body.category_id);
@@ -248,6 +314,7 @@ exports.createProduct = async (req, res) => {
   const description = String(req.body.description || shortDescription || "").trim();
   const request3d = Boolean(req.body.request_3d);
   const sellerNote = String(req.body.seller_note || "").trim() || null;
+  const model3d = String(req.body.model_3d || "").trim() || null;
   const images = Array.isArray(req.body.images) ? req.body.images.map((u) => String(u).trim()).filter(Boolean).slice(0, 6) : [];
   const specs = Array.isArray(req.body.specifications) ? req.body.specifications : [];
 
@@ -271,6 +338,23 @@ exports.createProduct = async (req, res) => {
   try {
     await client.query("BEGIN");
 
+    const existingSubmission = await client.query(
+      "SELECT * FROM products WHERE submission_id = $1;",
+      [submissionId]
+    );
+    if (existingSubmission.rows.length > 0) {
+      if (existingSubmission.rows[0].seller_id !== req.seller.id) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ message: "This submission ID belongs to another seller." });
+      }
+      await client.query("COMMIT");
+      return res.status(200).json({
+        ...existingSubmission.rows[0],
+        images,
+        idempotent: true,
+      });
+    }
+
     const cat = await client.query("SELECT id FROM categories WHERE id = $1 AND is_active = TRUE;", [categoryId]);
     if (cat.rows.length === 0) {
       await client.query("ROLLBACK");
@@ -279,10 +363,10 @@ exports.createProduct = async (req, res) => {
 
     const inserted = await client.query(
       `INSERT INTO products
-         (name, brand, category_id, price, stock, short_description, description, model_3d, seller_id, status, is_active, is_deleted)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,'pending',TRUE,FALSE)
+         (submission_id, name, brand, category_id, price, stock, short_description, description, model_3d, seller_id, status, is_active, is_deleted)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',TRUE,FALSE)
        RETURNING *;`,
-      [name, brand, categoryId, price, stock, shortDescription, description, req.seller.id]
+      [submissionId, name, brand, categoryId, price, stock, shortDescription, description, model3d, req.seller.id]
     );
     const productId = inserted.rows[0].id;
 
@@ -339,6 +423,23 @@ exports.createProduct = async (req, res) => {
     });
   } catch (err) {
     await client.query("ROLLBACK");
+    if (err.code === "23505" && submissionId) {
+      try {
+        const existing = await pool.query(
+          "SELECT * FROM products WHERE submission_id = $1;",
+          [submissionId]
+        );
+        if (existing.rows.length > 0 && existing.rows[0].seller_id === req.seller.id) {
+          return res.status(200).json({
+            ...existing.rows[0],
+            images,
+            idempotent: true,
+          });
+        }
+      } catch (lookupError) {
+        console.error("Submission lookup error:", lookupError);
+      }
+    }
     console.error("Create product error:", err);
     res.status(500).json({ message: "Server Error" });
   } finally {
@@ -689,7 +790,8 @@ exports.deleteProduct = async (req, res) => {
     if (orderRef.rows.length > 0) {
       await client.query(
         `UPDATE products
-         SET is_deleted = TRUE, is_active = FALSE, deleted_at = NOW(), updated_at = NOW()
+         SET is_deleted = TRUE, is_active = FALSE,
+             deleted_at = NOW(), removed_at = NOW(), updated_at = NOW()
          WHERE id = $1;`,
         [productId]
       );

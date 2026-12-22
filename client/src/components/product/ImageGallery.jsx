@@ -178,7 +178,11 @@ function ImageGallery({
                 View in 3D
               </button>
             </div>
-          ) : null}
+          ) : (
+            <div className="pdp-3d">
+              <p className="t-small">No 3D available</p>
+            </div>
+          )}
 
           {children}
         </div>

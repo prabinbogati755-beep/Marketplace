@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Menu, X } from "lucide-react";
+import { Menu } from "lucide-react";
 
 export default function DashboardShell({
   title,
@@ -8,6 +8,7 @@ export default function DashboardShell({
   active,
   onChange,
   children,
+  sellerStyle = false,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -20,21 +21,13 @@ export default function DashboardShell({
     <main className="min-h-[calc(100vh-120px)] bg-page">
       <div className="flex">
         <aside
-          className={`${mobileOpen ? "translate-x-0" : "-translate-x-full"} fixed inset-y-0 left-0 z-40 w-64 bg-[#111111] text-white transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0`}
+          className={`${sellerStyle ? "w-[240px] border-r border-slate-200 bg-white text-slate-800" : (mobileOpen ? "translate-x-0 w-64" : "-translate-x-full w-64")} fixed left-0 z-40 ${sellerStyle ? "top-[100px] bottom-0" : "inset-y-0"} ${sellerStyle ? "" : "bg-[#111111] text-white"} overflow-hidden md:sticky md:top-[100px] md:h-[calc(100vh-100px)]`}
         >
-          <div className="flex h-16 items-center justify-between border-b border-slate-700 px-4">
+          <div className="flex h-16 items-center border-b border-slate-200 px-4">
             <div>
               <p className="text-sm font-bold">BuyWise</p>
               <p className="text-xs text-slate-400">{subtitle}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => setMobileOpen(false)}
-              className="rounded p-1 text-slate-300 hover:bg-slate-800 md:hidden"
-              aria-label="Close menu"
-            >
-              <X size={20} />
-            </button>
           </div>
           <nav className="space-y-1 p-3">
             {items.map(({ id, label, icon: Icon }) => (
@@ -44,8 +37,8 @@ export default function DashboardShell({
                 onClick={() => selectItem(id)}
                 className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm ${
                   active === id
-                    ? "bg-[#FFA41C] text-[#131921]"
-                    : "text-slate-200 hover:bg-[#232F3E]"
+                    ? sellerStyle ? "bg-[#fff1e0] text-[#c96a00]" : "bg-[#FFA41C] text-[#131921]"
+                    : sellerStyle ? "text-slate-600 hover:bg-slate-100" : "text-slate-200 hover:bg-[#232F3E]"
                 }`}
               >
                 <Icon size={18} />
@@ -65,16 +58,18 @@ export default function DashboardShell({
         ) : null}
 
         <div className="min-w-0 flex-1">
-          <header className="flex h-16 items-center gap-3 border-b border-line bg-page px-4 md:px-6">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="rounded border border-line p-2 text-ink hover:bg-surface md:hidden"
-              aria-label="Open menu"
-            >
-              <Menu size={20} />
-            </button>
-            <h1 className="t-h3">{title}</h1>
+          <header className={`${sellerStyle ? "h-0" : "h-16 border-b border-line"} flex items-center gap-3 bg-page px-4 md:px-6`}>
+            {!sellerStyle && (
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                className="rounded border border-line p-2 text-ink hover:bg-surface"
+                aria-label="Open menu"
+              >
+                <Menu size={20} />
+              </button>
+            )}
+            {!sellerStyle && <h1 className="t-h3">{title}</h1>}
           </header>
           <div className="p-4 md:p-6">{children}</div>
         </div>

@@ -392,6 +392,14 @@
   color: #777;
 }
 
+.seller-password-field {
+  position: relative;
+}
+
+.seller-password-field input {
+  padding-right: 36px;
+}
+
 .seller-apply-submit {
   justify-self: center;
   margin-top: 28px;

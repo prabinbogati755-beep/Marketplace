@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   signup,
   login,
+  googleLogin,
   me,
   changePassword,
   checkUsername,
@@ -15,6 +16,7 @@ const requireAuth = require("../middleware/authMiddleware");
 
 router.post("/signup", signup);
 router.post("/login", login);
+router.post("/google", googleLogin);
 router.get("/me", requireAuth, me);
 router.get("/profile", requireAuth, profile.getProfile);
 router.put("/profile", requireAuth, profile.updateProfile);

@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const ctrl = require("../controllers/sellerController");
 const sellerAccount = require("../controllers/sellerAccountController");
-const { requireAuth, requireApprovedSeller } = require("../middleware/authMiddleware");
+const { requireAuth, requireApprovedSeller, requireSellerAccount } = require("../middleware/authMiddleware");
 
 router.use(requireAuth);
 
@@ -11,6 +11,8 @@ router.get("/me", ctrl.getProfile);
 router.post("/setup-password", sellerAccount.setupPasswordInApp);
 
 router.get("/dashboard", requireApprovedSeller, ctrl.dashboard);
+router.get("/reports", requireSellerAccount, ctrl.listReports);
+router.patch("/reports/:id/read", requireSellerAccount, ctrl.markReportRead);
 router.get("/products", requireApprovedSeller, ctrl.listProducts);
 router.post("/products", requireApprovedSeller, ctrl.createProduct);
 router.put("/products/:id", requireApprovedSeller, ctrl.updateProduct);

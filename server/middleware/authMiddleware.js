@@ -18,7 +18,13 @@ async function requireAuth(req, res, next) {
     if (rows.length === 0) {
       return res.status(401).json({ message: "Account not found. Please log in again." });
     }
-    if (rows[0].status !== "active") {
+    const requestPath = req.originalUrl || req.url || "";
+    const isSuspendedSellerReadOnlyRequest =
+      rows[0].role === "seller" &&
+      (rows[0].status === "suspended") &&
+      (/^\/api\/seller\/reports(?:\/|$)/.test(requestPath) ||
+       /^\/api\/auth\/me(?:\/|$)/.test(requestPath));
+    if (rows[0].status !== "active" && !isSuspendedSellerReadOnlyRequest) {
       return res.status(403).json({ message: "Your account is suspended. Contact support." });
     }
     req.userId = rows[0].id;
@@ -89,8 +95,33 @@ async function requireApprovedSeller(req, res, next) {
   }
 }
 
+async function requireSellerAccount(req, res, next) {
+  if (req.userRole !== "seller") {
+    return res.status(403).json({ message: "Seller account required." });
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM sellers
+       WHERE seller_user_id = $1
+          OR (seller_user_id IS NULL AND user_id = $1)
+       ORDER BY CASE WHEN seller_user_id = $1 THEN 0 ELSE 1 END
+       LIMIT 1;`,
+      [req.userId]
+    );
+    if (rows.length === 0) {
+      return res.status(403).json({ message: "Seller account required." });
+    }
+    req.seller = rows[0];
+    next();
+  } catch (err) {
+    console.error("Seller account error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+}
+
 module.exports = requireAuth;
 module.exports.requireAuth = requireAuth;
 module.exports.optionalAuth = optionalAuth;
 module.exports.requireRole = requireRole;
 module.exports.requireApprovedSeller = requireApprovedSeller;
+module.exports.requireSellerAccount = requireSellerAccount;

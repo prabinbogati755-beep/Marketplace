@@ -131,6 +131,92 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .auth-eye:hover { color: var(--ink); }
 .auth-error { font-size: 14px; line-height: 1.4; color: #B3261E; }
 
+/* Seller Add Product popup: match the cream, lightweight login-card language */
+.seller-add-modal {
+  color: var(--ink);
+  scrollbar-gutter: stable;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.seller-add-modal::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.seller-add-modal form > div:not(.grid):not(.space-y-2) {
+  min-width: 0;
+}
+.seller-add-modal form input:not([type="checkbox"]):not([type="file"]),
+.seller-add-modal form textarea,
+.seller-add-modal form select {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid rgba(17, 17, 17, .30);
+  border-radius: 0;
+  background: transparent;
+  padding: 12px 2px;
+  color: var(--ink);
+  outline: none;
+  box-shadow: none;
+  font-size: 16px;
+  font-weight: 300;
+}
+.seller-add-modal form input::placeholder,
+.seller-add-modal form textarea::placeholder {
+  color: #8a8a87;
+  opacity: 1;
+}
+.seller-add-modal form input:not([type="checkbox"]):not([type="file"]):focus,
+.seller-add-modal form textarea:focus,
+.seller-add-modal form select:focus {
+  border-bottom-color: var(--ink);
+  box-shadow: 0 1px 0 var(--ink);
+}
+.seller-add-modal form label.block,
+.seller-add-modal form p.text-xs {
+  color: var(--ink);
+  font-weight: 500;
+  letter-spacing: .01em;
+}
+.seller-add-modal .seller-upload-control,
+.seller-add-modal label.inline-flex {
+  border-style: solid;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+.seller-add-modal form > div.rounded-lg {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.seller-add-modal form > div.flex {
+  border: 0;
+  background: transparent;
+}
+.seller-add-modal form button.rounded-lg,
+.seller-add-modal form button.rounded-md {
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--ink);
+  text-transform: uppercase;
+  letter-spacing: .18em;
+  font-size: 12px;
+  font-weight: 600;
+}
+.seller-add-modal form .rounded-\[36px\] {
+  border-radius: 36px;
+}
+
+@media (max-width: 640px) {
+  .seller-add-modal {
+    max-height: 94vh;
+  }
+  .seller-add-modal form input:not([type="checkbox"]):not([type="file"]),
+  .seller-add-modal form textarea,
+  .seller-add-modal form select {
+    font-size: 15px;
+  }
+}
+
 
 /* ===== PRODUCT-ADDITIONS (product detail page only; appended once by APPLY-FILES.bat) ===== */
 .pdp-wrap { max-width: 1344px; margin: 0 auto; padding: 0 48px; }

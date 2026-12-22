@@ -1,7 +1,9 @@
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const { OAuth2Client } = require("google-auth-library");
 const pool = require("../config/db");
+const googleClient = new OAuth2Client();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME_REGEX = /^[a-z0-9_]{3,20}$/;
@@ -157,7 +159,7 @@ exports.login = async (req, res) => {
     if (!passwordOk) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
-    if (user.status && user.status !== "active") {
+    if (user.status && user.status !== "active" && user.role !== "seller") {
       return res.status(403).json({ message: "Your account is suspended. Contact support." });
     }
 
@@ -169,6 +171,182 @@ exports.login = async (req, res) => {
   } catch (err) {
     console.error("Login error:", err);
     res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.googleLogin = async (req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const credential = String(req.body.credential || "");
+  const requestedRole = req.body.role === "seller" ? "seller" : "customer";
+  if (!clientId) {
+    return res.status(503).json({ message: "Google sign-in is not configured." });
+  }
+  if (!credential) {
+    return res.status(400).json({ message: "Google sign-in credential is required." });
+  }
+
+  let payload;
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: clientId,
+    });
+    payload = ticket.getPayload();
+  } catch {
+    return res.status(401).json({ message: "Google sign-in could not be verified." });
+  }
+
+  const email = String(payload?.email || "").trim().toLowerCase();
+  const subject = String(payload?.sub || "");
+  if (!email || !subject || payload.email_verified !== true) {
+    return res.status(401).json({ message: "Use a Google account with a verified email." });
+  }
+
+  let db;
+  try {
+    db = await pool.connect();
+    await db.query("BEGIN");
+    const existing = await db.query(
+      `SELECT id, name, username, email, phone, avatar_url, role, status,
+              gender, country, linked_user_id, created_at, google_sub
+       FROM users
+       WHERE google_sub = $1 OR LOWER(email) = $2
+       ORDER BY CASE WHEN google_sub = $1 THEN 0 ELSE 1 END
+       FOR UPDATE;`,
+      [subject, email]
+    );
+
+    if (existing.rows.length > 1) {
+      await db.query("ROLLBACK");
+      return res.status(409).json({
+        message: "Multiple accounts use this email. Contact support to link Google sign-in.",
+      });
+    }
+
+    let user = existing.rows[0];
+    if (user?.status && user.status !== "active" && !(requestedRole === "seller" && user.status === "suspended")) {
+      await db.query("ROLLBACK");
+      return res.status(403).json({ message: "Your account is suspended. Contact support." });
+    }
+    if (user?.google_sub && user.google_sub !== subject) {
+      await db.query("ROLLBACK");
+      return res.status(409).json({
+        message: "This email is already linked to a different Google account.",
+      });
+    }
+
+    if (user && requestedRole === "seller") {
+      const sellerLogin = await db.query(
+        `SELECT seller_user.id, COALESCE(linked.name, seller_user.name) AS name,
+                seller_user.username,
+                COALESCE(linked.email, seller_user.email) AS email,
+                COALESCE(s.contact_phone, linked.phone, seller_user.phone) AS phone,
+                COALESCE(seller_user.avatar_url, linked.avatar_url) AS avatar_url,
+                seller_user.role, seller_user.status, seller_user.gender,
+                seller_user.country, seller_user.linked_user_id, seller_user.created_at
+         FROM users seller_user
+         JOIN sellers s
+           ON s.seller_user_id = seller_user.id
+         LEFT JOIN users linked ON linked.id = seller_user.linked_user_id
+         WHERE seller_user.role = 'seller'
+             AND s.status IN ('approved', 'suspended')
+           AND (seller_user.id = $1 OR seller_user.linked_user_id = $1)
+         ORDER BY CASE WHEN seller_user.id = $1 THEN 0 ELSE 1 END, s.id DESC
+         LIMIT 1
+         FOR UPDATE OF seller_user;`,
+        [user.id]
+      );
+
+      if (!sellerLogin.rows.length) {
+        await db.query("ROLLBACK");
+        return res.status(403).json({
+          message: "This Google account is not linked to an approved seller account.",
+        });
+      }
+
+      if (!user.google_sub) {
+        await db.query(
+          "UPDATE users SET google_sub = $1, updated_at = NOW() WHERE id = $2;",
+          [subject, user.id]
+        );
+      }
+      user = sellerLogin.rows[0];
+    } else if (user) {
+      if (!user.google_sub) {
+        const linked = await db.query(
+          "UPDATE users SET google_sub = $1, updated_at = NOW() WHERE id = $2 RETURNING *;",
+          [subject, user.id]
+        );
+        user = { ...user, ...linked.rows[0] };
+      }
+    } else {
+      if (requestedRole === "seller") {
+        await db.query("ROLLBACK");
+        return res.status(403).json({
+          message: "No approved seller account is linked to this Google email.",
+        });
+      }
+
+      const localPart = email.split("@")[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "")
+        .slice(0, 16);
+      const base =
+        /^[a-z]/.test(localPart) && localPart.length >= 3
+          ? localPart
+          : `user${localPart}`;
+      let username = "";
+      for (let suffix = 0; suffix < 100; suffix += 1) {
+        const tail = suffix === 0 ? "" : String(suffix + 1);
+        const candidate = `${base.slice(0, 20 - tail.length)}${tail}` || "user";
+        const taken = await db.query(
+          "SELECT 1 FROM users WHERE LOWER(username) = $1;",
+          [candidate]
+        );
+        if (!taken.rows.length) {
+          username = candidate;
+          break;
+        }
+      }
+      if (!username) {
+        await db.query("ROLLBACK");
+        return res.status(503).json({
+          message: "Could not create a username for this Google account. Please try again.",
+        });
+      }
+
+      const name = String(payload.name || localPart || username).trim().slice(0, 100);
+      const created = await db.query(
+        `INSERT INTO users (name, username, email, avatar_url, google_sub)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, name, username, email, phone, avatar_url, role, status,
+                   gender, country, linked_user_id, created_at;`,
+        [name, username, email, payload.picture || null, subject]
+      );
+      user = created.rows[0];
+    }
+
+    await db.query("COMMIT");
+    res.json({
+      message: "Logged in successfully.",
+      token: signToken(user.id),
+      user: publicUser(user),
+    });
+  } catch (err) {
+    if (db) {
+      await db.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Google login rollback error:", rollbackError.message);
+      });
+    }
+    if (err.code === "23505") {
+      return res.status(409).json({
+        message: "This Google account is already linked to another user.",
+      });
+    }
+    console.error("Google login error:", err);
+    res.status(500).json({ message: "Google sign-in failed." });
+  } finally {
+    if (db) db.release();
   }
 };
 

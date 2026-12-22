@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Lock } from "lucide-react";
+import { Eye, EyeOff, Lock } from "lucide-react";
 
 export default function SetPasswordPage() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token") || "";
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [sellerId, setSellerId] = useState("");
@@ -72,7 +74,7 @@ export default function SetPasswordPage() {
             <label className="auth-field">
               <Lock />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 name="new-password"
                 autoComplete="new-password"
                 value={password}
@@ -82,11 +84,20 @@ export default function SetPasswordPage() {
                 maxLength={128}
                 required
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((visible) => !visible)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                className="auth-eye"
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </label>
             <label className="auth-field">
               <Lock />
               <input
-                type="password"
+                type={showConfirmPassword ? "text" : "password"}
                 name="confirm-password"
                 autoComplete="new-password"
                 value={confirmPassword}
@@ -96,6 +107,15 @@ export default function SetPasswordPage() {
                 maxLength={128}
                 required
               />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((visible) => !visible)}
+                aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                aria-pressed={showConfirmPassword}
+                className="auth-eye"
+              >
+                {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </label>
             {error && (
               <p className="auth-error" role="alert">

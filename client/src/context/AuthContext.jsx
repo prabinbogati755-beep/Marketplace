@@ -70,6 +70,10 @@ export function AuthProvider({ children }) {
     return saveSession(await request("/login", { identifier: email, password }));
   }
 
+  async function loginWithGoogle(credential, role) {
+    return saveSession(await request("/google", { credential, role }));
+  }
+
   async function signup(name, username, email, password) {
     await request("/signup", { name, username, email, password });
     return login(email, password);
@@ -146,6 +150,7 @@ export function AuthProvider({ children }) {
         token,
         loading,
         login,
+        loginWithGoogle,
         signup,
         sendOtp,
         verifyOtp,
