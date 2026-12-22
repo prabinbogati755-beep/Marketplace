@@ -714,17 +714,20 @@ function Navbar() {
             aria-modal="true"
             aria-labelledby="logout-confirm-title"
             aria-describedby="logout-confirm-message"
-            className="glass-card w-full max-w-[560px] p-8 text-center sm:p-12"
+            className="glass-card w-full max-w-[400px] p-6 text-center sm:p-8"
             onClick={(event) => event.stopPropagation()}
           >
             <p className="t-label">BuyWise</p>
-            <h2 id="logout-confirm-title" className="mt-5 text-3xl font-light text-[#111111]">
+            <h2
+              id="logout-confirm-title"
+              className="mt-5 text-[clamp(1.5rem,2vw,1.9rem)] font-light leading-tight tracking-tight text-ink"
+            >
               Log out?
             </h2>
-            <p id="logout-confirm-message" className="t-body mx-auto mt-3 max-w-[34ch]">
+            <p id="logout-confirm-message" className="t-body mt-2">
               Are you sure you want to log out of your account?
             </p>
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
               <button
                 type="button"
                 onClick={() => setLogoutConfirmOpen(false)}
@@ -739,7 +742,7 @@ function Navbar() {
                   logout();
                   navigate("/", { replace: true });
                 }}
-                className="inline-flex h-[43px] items-center justify-center rounded-full border border-yellow-400 bg-yellow-400 px-6 text-[13px] font-medium uppercase tracking-[.12em] text-black transition hover:bg-yellow-300"
+                className="btn-outline"
               >
                 Log out
               </button>

@@ -36,7 +36,7 @@ function formatDate(value) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-function StatusBadge({ value }) {
+function StatusBadge({ value, className = "" }) {
   const status = String(value || "").toLowerCase();
   const label = status ? status.replace(/_/g, " ") : "Unknown";
   const classes =
@@ -49,7 +49,7 @@ function StatusBadge({ value }) {
           : "border-slate-200 bg-slate-100 text-slate-700";
 
   return (
-    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${classes}`}>
+    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${classes} ${className}`}>
       {label}
     </span>
   );
@@ -450,13 +450,44 @@ export default function SellerPortal() {
               </div>
             ))}
           </div>
-          <div className="rounded-[32px] border border-slate-200 bg-white p-5 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead><tr><th className="p-3">Item</th><th>Date added</th><th>Date removed</th><th>Price</th><th>Units sold</th><th>Earned</th></tr></thead>
-              <tbody>{(sellerDashboard?.items || []).map((p) => (
-                <tr key={p.id} className="border-t"><td className="p-3">{p.name}</td><td>{formatDate(p.created_at)}</td><td>{formatDate(p.deleted_at)}</td><td>{money(p.price)}</td><td>{p.units_sold}</td><td>{money(p.earned)}</td></tr>
-              ))}</tbody>
-            </table>
+          <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-base">
+                <thead className="border-b border-slate-200 bg-slate-50 text-sm font-semibold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-6 py-4">Item</th>
+                    <th className="px-6 py-4">Date added</th>
+                    <th className="px-6 py-4">Date removed</th>
+                    <th className="px-6 py-4">Price</th>
+                    <th className="px-6 py-4">Units sold</th>
+                    <th className="px-6 py-4">Earned</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(sellerDashboard?.items || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                        No product activity yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    (sellerDashboard?.items || []).map((p) => (
+                      <tr
+                        key={p.id}
+                        className="odd:bg-white even:bg-slate-50/50 hover:bg-[#fff8ef]"
+                      >
+                        <td className="px-6 py-4 font-semibold text-slate-900">{p.name}</td>
+                        <td className="px-6 py-4 text-slate-600">{formatDate(p.created_at)}</td>
+                        <td className="px-6 py-4 text-slate-600">{formatDate(p.deleted_at)}</td>
+                        <td className="px-6 py-4 text-slate-700">{money(p.price)}</td>
+                        <td className="px-6 py-4 text-slate-700">{p.units_sold}</td>
+                        <td className="px-6 py-4 font-medium text-slate-900">{money(p.earned)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       ) : section === "reports" ? (
@@ -547,17 +578,17 @@ export default function SellerPortal() {
             </div>
           ) : (
             <div className="grid gap-4 lg:grid-cols-12">
-              <div className={`${selected ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-xl border border-slate-200 bg-white`}>
+              <div className={`${selected ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-[28px] border border-slate-200 bg-white`}>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                  <table className="w-full min-w-[900px] text-left text-base">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-sm font-semibold uppercase text-slate-500">
                       <tr>
-                        <th className="px-4 py-3">Product</th>
-                        <th className="px-4 py-3">Category</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">3D Request</th>
-                        <th className="px-4 py-3">Date</th>
-                        <th className="px-4 py-3 text-right">Action</th>
+                        <th className="px-6 py-4">Product</th>
+                        <th className="px-6 py-4">Category</th>
+                        <th className="px-6 py-4">Status</th>
+                        <th className="px-6 py-4">3D Request</th>
+                        <th className="px-6 py-4">Date</th>
+                        <th className="px-6 py-4 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -565,13 +596,15 @@ export default function SellerPortal() {
                         <tr
                           key={product.id}
                           onClick={() => setSelected(product)}
-                          className={`cursor-pointer transition hover:bg-slate-50 ${
-                            selected?.id === product.id ? "bg-blue-50/60" : ""
+                          className={`cursor-pointer transition odd:bg-white even:bg-slate-50/50 hover:bg-[#fff8ef] ${
+                            selected?.id === product.id
+                              ? "bg-[#fff1e0] odd:bg-[#fff1e0] even:bg-[#fff1e0]"
+                              : ""
                           }`}
                         >
-                          <td className="px-4 py-3">
-                            <div className="flex items-center gap-3">
-                              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-4">
+                              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                                 {product.image ? (
                                   <img
                                     src={product.image}
@@ -579,39 +612,39 @@ export default function SellerPortal() {
                                     className="h-full w-full object-cover"
                                   />
                                 ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                                  <div className="flex h-full w-full items-center justify-center text-sm text-slate-400">
                                     No img
                                   </div>
                                 )}
                               </div>
                               <div className="min-w-0">
                                 <p className="truncate font-semibold text-slate-900">{product.name}</p>
-                                <p className="text-xs text-slate-500">{money(product.price)}</p>
+                                <p className="text-sm text-slate-500">{money(product.price)}</p>
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-slate-600">{product.category || "—"}</td>
-                          <td className="px-4 py-3">
-                            <StatusBadge value={product.status} />
+                          <td className="px-6 py-4 text-slate-600">{product.category || "—"}</td>
+                          <td className="px-6 py-4">
+                            <StatusBadge value={product.status} className="px-4 py-1 text-sm" />
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-6 py-4">
                             {product.request_3d_status ? (
-                              <StatusBadge value={product.request_3d_status} />
+                              <StatusBadge value={product.request_3d_status} className="px-4 py-1 text-sm" />
                             ) : (
-                              <span className="text-xs text-slate-400">—</span>
+                              <span className="text-sm text-slate-400">—</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-xs text-slate-500">
+                          <td className="px-6 py-4 text-sm text-slate-500">
                             {formatDate(product.created_at)}
                           </td>
-                          <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => setDeleteTarget(product)}
                               aria-label={`Remove ${product.name}`}
-                              className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                              className="inline-flex items-center gap-2 rounded-full border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
                             >
-                              <Trash2 size={13} />
+                              <Trash2 size={15} />
                               <span>Remove</span>
                             </button>
                           </td>
