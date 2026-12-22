@@ -714,17 +714,17 @@ function Navbar() {
             aria-modal="true"
             aria-labelledby="logout-confirm-title"
             aria-describedby="logout-confirm-message"
-            className="w-full max-w-sm rounded-[28px] border border-[#D9D9D5] bg-[#F5F5F2] p-7 text-center shadow-2xl sm:p-9"
+            className="glass-card w-full max-w-[560px] p-8 text-center sm:p-12"
             onClick={(event) => event.stopPropagation()}
           >
             <p className="t-label">BuyWise</p>
-            <h2 id="logout-confirm-title" className="mt-5 text-2xl font-light text-[#111111]">
+            <h2 id="logout-confirm-title" className="mt-5 text-3xl font-light text-[#111111]">
               Log out?
             </h2>
-            <p id="logout-confirm-message" className="mt-2 text-sm text-[#555555]">
+            <p id="logout-confirm-message" className="t-body mx-auto mt-3 max-w-[34ch]">
               Are you sure you want to log out of your account?
             </p>
-            <div className="mt-7 flex justify-center gap-3">
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
               <button
                 type="button"
                 onClick={() => setLogoutConfirmOpen(false)}
@@ -739,7 +739,7 @@ function Navbar() {
                   logout();
                   navigate("/", { replace: true });
                 }}
-                className="rounded-full bg-yellow-400 px-5 py-2 text-sm font-semibold text-black transition hover:bg-yellow-300"
+                className="inline-flex h-[43px] items-center justify-center rounded-full border border-yellow-400 bg-yellow-400 px-6 text-[13px] font-medium uppercase tracking-[.12em] text-black transition hover:bg-yellow-300"
               >
                 Log out
               </button>

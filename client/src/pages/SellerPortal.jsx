@@ -74,7 +74,7 @@ export default function SellerPortal() {
   const { showToast } = useToast();
 
   const suspendedSeller = user?.role === "seller" && user?.status === "suspended";
-  const [section, setSection] = useState(suspendedSeller ? "reports" : "products");
+  const [section, setSection] = useState(suspendedSeller ? "reports" : "dashboard");
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);

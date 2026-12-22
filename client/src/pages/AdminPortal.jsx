@@ -36,7 +36,7 @@ function formatDate(value) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-function StatusBadge({ value }) {
+function StatusBadge({ value, className = "" }) {
   const status = String(value || "").toLowerCase();
   const label = status ? status.replace(/_/g, " ") : "Unknown";
   const classes =
@@ -49,7 +49,7 @@ function StatusBadge({ value }) {
           : "border-slate-200 bg-slate-100 text-slate-700";
 
   return (
-    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${classes}`}>
+    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${classes} ${className}`}>
       {label}
     </span>
   );
@@ -569,22 +569,22 @@ export default function AdminPortal() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-12">
-                <div className={`${selectedUser ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-xl border border-slate-200 bg-white`}>
+                <div className={`${selectedUser ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-[28px] border border-slate-200 bg-white`}>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                    <table className="w-full min-w-[760px] text-left text-base">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-sm font-semibold uppercase text-slate-500">
                         <tr>
-                          <th className="px-4 py-3">User</th>
-                          <th className="px-4 py-3">Phone</th>
-                          <th className="px-4 py-3">Role</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3">Created</th>
+                          <th className="px-6 py-4">User</th>
+                          <th className="px-6 py-4">Phone</th>
+                          <th className="px-6 py-4">Role</th>
+                          <th className="px-6 py-4">Status</th>
+                          <th className="px-6 py-4">Created</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {usersData.users.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                            <td colSpan={5} className="px-6 py-10 text-center text-slate-500">
                               No matching users found.
                             </td>
                           </tr>
@@ -593,35 +593,37 @@ export default function AdminPortal() {
                             <tr
                               key={u.id}
                               onClick={() => setSelectedUser(u)}
-                              className={`cursor-pointer hover:bg-slate-50 ${
-                                selectedUser?.id === u.id ? "bg-blue-50/60" : ""
+                              className={`cursor-pointer odd:bg-white even:bg-slate-50/50 hover:bg-[#fff8ef] ${
+                                selectedUser?.id === u.id
+                                  ? "bg-[#fff1e0] odd:bg-[#fff1e0] even:bg-[#fff1e0]"
+                                  : ""
                               }`}
                             >
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-3">
+                              <td className="px-6 py-4">
+                                <div className="flex items-center gap-4">
                                   {u.avatar_url ? (
                                     <img
                                       src={u.avatar_url}
                                       alt={u.name}
-                                      className="h-9 w-9 rounded-full border border-slate-200 object-cover"
+                                      className="h-12 w-12 rounded-full border border-slate-200 object-cover"
                                     />
                                   ) : (
-                                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">
+                                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-base font-medium text-slate-600">
                                       {(u.name || "U").charAt(0).toUpperCase()}
                                     </div>
                                   )}
                                   <div className="min-w-0">
                                     <p className="truncate font-semibold text-slate-900">{u.name}</p>
-                                    <p className="truncate text-xs text-slate-500">{u.email || "—"}</p>
+                                    <p className="truncate text-sm text-slate-500">{u.email || "—"}</p>
                                   </div>
                                 </div>
                               </td>
-                              <td className="px-4 py-3 text-slate-600">{u.phone || "—"}</td>
-                              <td className="px-4 py-3 capitalize text-slate-700">{u.role}</td>
-                              <td className="px-4 py-3">
-                                <StatusBadge value={u.status} />
+                              <td className="px-6 py-4 text-slate-600">{u.phone || "—"}</td>
+                              <td className="px-6 py-4 capitalize text-slate-700">{u.role}</td>
+                              <td className="px-6 py-4">
+                                <StatusBadge value={u.status} className="px-4 py-1 text-sm" />
                               </td>
-                              <td className="px-4 py-3 text-xs text-slate-500">{formatDate(u.created_at)}</td>
+                              <td className="px-6 py-4 text-sm text-slate-500">{formatDate(u.created_at)}</td>
                             </tr>
                           ))
                         )}
@@ -630,7 +632,7 @@ export default function AdminPortal() {
                   </div>
 
                   {/* Pagination */}
-                  <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
+                  <div className="flex items-center justify-between border-t border-slate-200 px-6 py-4 text-sm text-slate-500">
                     <span>
                       Showing {usersData.users.length} of {usersData.total} matching users
                     </span>
@@ -639,7 +641,7 @@ export default function AdminPortal() {
                         type="button"
                         disabled={userPage <= 1}
                         onClick={() => setUserPage((p) => Math.max(1, p - 1))}
-                        className="rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                        className="rounded-full border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                       >
                         Prev
                       </button>
@@ -650,7 +652,7 @@ export default function AdminPortal() {
                         type="button"
                         disabled={userPage >= userTotalPages}
                         onClick={() => setUserPage((p) => Math.min(userTotalPages, p + 1))}
-                        className="rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                        className="rounded-full border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                       >
                         Next
                       </button>
