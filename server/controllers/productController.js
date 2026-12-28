@@ -97,6 +97,7 @@ exports.list = async (req, res) => {
         p.short_description,
         p.seller_id,
         s.store_name AS seller_name,
+        p.verification_status,
         (
           SELECT image_url
           FROM product_images
@@ -163,6 +164,7 @@ exports.byCategory = async (req, res) => {
         p.short_description,
         p.seller_id,
         s.store_name AS seller_name,
+        p.verification_status,
         (
           SELECT image_url
           FROM product_images
@@ -211,9 +213,11 @@ exports.detail = async (req, res) => {
         p.short_description,
         p.description,
         p.model_3d,
+        p.model_hotspots,
         p.status,
         p.is_active,
         p.seller_id,
+        p.verification_status,
         p.created_at,
         c.name AS category,
         c.slug AS category_slug,

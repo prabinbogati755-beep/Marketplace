@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const { logActivity } = require("../utils/logger");
 
 const PHONE_REGEX = /^\+?[0-9]{7,15}$/;
 
@@ -9,6 +10,9 @@ function clean(body) {
   const phone = String(body.phone || "").trim().replace(/[\s-]/g, "");
   const address = String(body.address || "").trim();
   const landmark = String(body.landmark || "").trim() || null;
+  const city = String(body.city || "").trim().slice(0, 120) || null;
+  const state = String(body.state || "").trim().slice(0, 120) || null;
+  const postalCode = String(body.postal_code || "").trim().slice(0, 20) || null;
 
   const hasCoords =
     body.latitude !== undefined &&
@@ -37,6 +41,9 @@ function clean(body) {
       phone,
       address,
       landmark,
+      city,
+      state,
+      postalCode,
       latitude,
       longitude,
       isDefault: body.is_default === true,
@@ -74,6 +81,7 @@ exports.create = async (req, res) => {
   try {
     await client.query("BEGIN");
 
+    await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE;", [req.userId]);
     // The first address a customer saves becomes their default
     const count = await client.query(
       "SELECT COUNT(*)::int AS n FROM addresses WHERE user_id = $1;",
@@ -90,8 +98,9 @@ exports.create = async (req, res) => {
 
     const result = await client.query(
       `INSERT INTO addresses
-         (user_id, label, receiver_name, phone, address, landmark, latitude, longitude, is_default)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         (user_id, label, receiver_name, phone, address, landmark, latitude, longitude, is_default,
+          city, state, postal_code)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *;`,
       [
         req.userId,
@@ -103,9 +112,20 @@ exports.create = async (req, res) => {
         data.latitude,
         data.longitude,
         makeDefault,
+        data.city,
+        data.state,
+        data.postalCode,
       ]
     );
 
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "address_created",
+      entityType: "address",
+      entityId: result.rows[0].id,
+      details: { label: data.label, isDefault: makeDefault },
+    });
     await client.query("COMMIT");
     res.status(201).json(result.rows[0]);
   } catch (err) {
@@ -130,8 +150,8 @@ exports.update = async (req, res) => {
     const result = await pool.query(
       `UPDATE addresses
        SET label=$1, receiver_name=$2, phone=$3, address=$4,
-           landmark=$5, latitude=$6, longitude=$7
-       WHERE id=$8 AND user_id=$9
+           landmark=$5, latitude=$6, longitude=$7, city=$8, state=$9, postal_code=$10
+       WHERE id=$11 AND user_id=$12
        RETURNING *;`,
       [
         data.label,
@@ -141,6 +161,9 @@ exports.update = async (req, res) => {
         data.landmark,
         data.latitude,
         data.longitude,
+        data.city,
+        data.state,
+        data.postalCode,
         id,
         req.userId,
       ]
@@ -149,6 +172,14 @@ exports.update = async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Address not found." });
     }
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "address_updated",
+      entityType: "address",
+      entityId: id,
+      details: { label: data.label },
+    });
     res.json(result.rows[0]);
   } catch (err) {
     console.error("Update address error:", err);
@@ -183,6 +214,14 @@ exports.setDefault = async (req, res) => {
       [id, req.userId]
     );
 
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "address_default_changed",
+      entityType: "address",
+      entityId: id,
+      details: { label: result.rows[0].label },
+    });
     await client.query("COMMIT");
     res.json(result.rows[0]);
   } catch (err) {
@@ -226,6 +265,13 @@ exports.remove = async (req, res) => {
       );
     }
 
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "address_deleted",
+      entityType: "address",
+      entityId: id,
+    });
     await client.query("COMMIT");
     res.json({ message: "Address deleted." });
   } catch (err) {

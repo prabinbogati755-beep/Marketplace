@@ -21,6 +21,7 @@ router.patch("/products/:id/toggle", requireApprovedSeller, ctrl.toggleProduct);
 router.post("/products/:id/3d-request", requireApprovedSeller, ctrl.request3dModel);
 router.get("/3d-requests", requireApprovedSeller, ctrl.list3dRequests);
 router.get("/orders", requireApprovedSeller, ctrl.listOrders);
+router.get("/receipts", requireApprovedSeller, ctrl.listCodReceipts);
 router.patch("/orders/:orderItemId/status", requireApprovedSeller, ctrl.updateOrderItemStatus);
 router.get("/inventory", requireApprovedSeller, ctrl.inventoryHistory);
 router.get("/payouts", requireApprovedSeller, ctrl.listPayouts);

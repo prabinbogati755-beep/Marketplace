@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const { logActivity } = require("../utils/logger");
 const {
   buildObjectKey,
   deleteStoredObject,
@@ -231,6 +232,25 @@ exports.updateProfile = async (req, res) => {
         ]
       );
     }
+    const changedFields = [
+      hasName && "name",
+      hasPhone && "phone",
+      hasUsername && "username",
+      hasGender && "gender",
+      hasCountry && "country",
+      hasStoreName && "store_name",
+      hasBusinessAddress && "business_address",
+    ].filter(Boolean);
+    if (changedFields.length) {
+      await logActivity(client, {
+        actorId: req.userId,
+        actorRole: current.rows[0].role,
+        action: "profile_updated",
+        entityType: "user",
+        entityId: req.userId,
+        details: { fields: changedFields },
+      });
+    }
     await client.query("COMMIT");
     const data = await loadProfile(pool, req.userId);
     res.json({
@@ -292,6 +312,13 @@ exports.uploadAvatar = async (req, res) => {
        RETURNING id;`,
       [saved.url, saved.objectKey, req.userId]
     );
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole,
+      action: "profile_avatar_updated",
+      entityType: "user",
+      entityId: rows[0].id,
+    });
     if (previous.rows[0].avatar_object_key) {
       deleteStoredObject(previous.rows[0].avatar_object_key).catch((err) => {
         console.error("Delete previous avatar error:", err.message);
@@ -356,6 +383,14 @@ exports.addContact = async (req, res) => {
        RETURNING id, type, value, is_primary, created_at;`,
       [req.userId, type, normalized]
     );
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole,
+      action: "profile_contact_added",
+      entityType: "contact",
+      entityId: rows[0].id,
+      details: { type },
+    });
     res.status(201).json({ contact: rows[0] });
   } catch (err) {
     if (err.code === "23505") {
@@ -377,6 +412,13 @@ exports.removeContact = async (req, res) => {
       [id, req.userId]
     );
     if (!rowCount) return res.status(404).json({ message: "Contact not found." });
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole,
+      action: "profile_contact_removed",
+      entityType: "contact",
+      entityId: id,
+    });
     res.json({ message: "Contact removed." });
   } catch (err) {
     console.error("Remove contact error:", err);

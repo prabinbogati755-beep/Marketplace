@@ -1,5 +1,6 @@
 
 const pool = require("../config/db");
+const { logActivity } = require("../utils/logger");
 
 function parseId(req) {
   const id = Number(req.params.productId);
@@ -47,13 +48,23 @@ exports.add = async (req, res) => {
   }
 
   try {
-    await pool.query(
+    const inserted = await pool.query(
       `INSERT INTO wishlist (user_id, product_id)
        VALUES ($1, $2)
-       ON CONFLICT DO NOTHING;`,
+       ON CONFLICT DO NOTHING
+       RETURNING product_id;`,
       [req.userId, productId]
     );
 
+    if (inserted.rowCount > 0) {
+      await logActivity(pool, {
+        actorId: req.userId,
+        actorRole: req.userRole || "customer",
+        action: "wishlist_item_added",
+        entityType: "product",
+        entityId: productId,
+      });
+    }
     res.status(201).json({ message: "Added to wishlist." });
   } catch (err) {
     if (err.code === "23503") {
@@ -74,11 +85,20 @@ exports.remove = async (req, res) => {
   }
 
   try {
-    await pool.query(
+    const removed = await pool.query(
       "DELETE FROM wishlist WHERE user_id = $1 AND product_id = $2;",
       [req.userId, productId]
     );
 
+    if (removed.rowCount > 0) {
+      await logActivity(pool, {
+        actorId: req.userId,
+        actorRole: req.userRole || "customer",
+        action: "wishlist_item_removed",
+        entityType: "product",
+        entityId: productId,
+      });
+    }
     res.json({ message: "Removed from wishlist." });
   } catch (err) {
     console.error("Remove wishlist error:", err);
@@ -129,6 +149,13 @@ exports.moveToCart = async (req, res) => {
       "DELETE FROM wishlist WHERE user_id = $1 AND product_id = $2;",
       [req.userId, productId]
     );
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "wishlist_item_moved_to_cart",
+      entityType: "product",
+      entityId: productId,
+    });
     await client.query("COMMIT");
     res.json({ message: "Moved to cart." });
   } catch (err) {

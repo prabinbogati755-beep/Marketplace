@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AtSign, Phone, Plus, X } from "lucide-react";
 
 import { useAuth } from "../hooks/useAuth";
+import { useToast } from "../hooks/useToast";
 import "./ProfileModal.css";
 
 const GENDERS = ["Male", "Female", "Other", "Prefer not to say"];
@@ -42,6 +43,7 @@ export default function ProfileModal() {
     closeProfile,
     updateUser,
   } = useAuth();
+  const toast = useToast();
   const fileInputRef = useRef(null);
   const [profile, setProfile] = useState(null);
   const [contacts, setContacts] = useState([]);
@@ -51,7 +53,6 @@ export default function ProfileModal() {
   const [editing, setEditing] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [contactType, setContactType] = useState("");
   const [contactValue, setContactValue] = useState("");
   const [contactError, setContactError] = useState("");
@@ -119,7 +120,6 @@ export default function ProfileModal() {
     setProfile((current) => ({ ...current, [key]: value }));
     setFieldErrors((current) => ({ ...current, [key]: "" }));
     setError("");
-    setSuccess("");
   }
 
   async function handleSave(event) {
@@ -127,7 +127,6 @@ export default function ProfileModal() {
     if (!editing || !profile) return;
     setSaving(true);
     setError("");
-    setSuccess("");
     setFieldErrors({});
     try {
       const body = {
@@ -160,7 +159,8 @@ export default function ProfileModal() {
       setContacts(Array.isArray(data.contacts) ? data.contacts : contacts);
       updateUser(makeUserUpdate(data.profile));
       setEditing(false);
-      setSuccess("Profile changes saved.");
+      toast("Profile changes saved.", "success");
+      closeProfile();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -202,6 +202,8 @@ export default function ProfileModal() {
       if (!response.ok) throw new Error(data.message || "Photo upload failed.");
       setProfile((current) => ({ ...current, ...data.profile }));
       updateUser(makeUserUpdate(data.profile));
+      toast("Profile photo updated.", "success");
+      closeProfile();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -227,6 +229,8 @@ export default function ProfileModal() {
       setContacts((current) => [...current, data.contact]);
       setContactValue("");
       setContactType("");
+      toast("Contact added.", "success");
+      closeProfile();
     } catch (err) {
       setContactError(err.message);
     }
@@ -242,6 +246,8 @@ export default function ProfileModal() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Could not remove contact.");
       setContacts((current) => current.filter((contact) => contact.id !== id));
+      toast("Contact removed.", "success");
+      closeProfile();
     } catch (err) {
       setContactError(err.message);
     }
@@ -384,7 +390,6 @@ export default function ProfileModal() {
                   className="profile-button"
                   onClick={() => {
                     setError("");
-                    setSuccess("");
                     setFieldErrors({});
                     setEditing(true);
                   }}
@@ -405,7 +410,6 @@ export default function ProfileModal() {
 
             {loading && <p className="profile-empty">Loading profile…</p>}
             {error && <p className="profile-feedback" role="alert">{error}</p>}
-            {success && <p className="profile-success" role="status">{success}</p>}
 
             {profile && (
               <div className={`profile-fields${editing ? " is-editing" : ""}`}>

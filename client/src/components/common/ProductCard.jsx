@@ -6,6 +6,7 @@ import { useToast } from "../../hooks/useToast";
 import { useAuth } from "../../hooks/useAuth";
 import { useCustomerActionBlocker } from "../../hooks/useCustomerActionBlocker";
 import { resolveProductImage } from "../../lib/productImage";
+import ProductTrustBadge from "./ProductTrustBadge";
 
 export function ProductCard({ product, onAddToCart, onClick }) {
   const navigate = useNavigate();
@@ -70,6 +71,10 @@ export function ProductCard({ product, onAddToCart, onClick }) {
       className="group relative flex h-full cursor-pointer flex-col overflow-hidden rounded-[24px] border border-line bg-surface transition-all duration-200 hover:shadow-sm focus:outline-none focus:ring-2 focus:ring-[#111111]"
     >
       <div className="relative flex h-60 items-center justify-center overflow-hidden bg-surface p-4">
+        <ProductTrustBadge
+          product={product}
+          className="absolute left-3 top-3 z-10 shadow-sm"
+        />
         {imageUrl ? (
           <img
             src={imageUrl}

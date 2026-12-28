@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const pool = require("../config/db");
+const { logActivity } = require("../utils/logger");
 
 exports.completePasswordSetup = async (req, res) => {
   const token = String(req.body.token || "").trim();
@@ -45,6 +46,13 @@ exports.completePasswordSetup = async (req, res) => {
       "UPDATE password_setup_tokens SET used_at = NOW() WHERE user_id = $1;",
       [rows[0].user_id]
     );
+    await logActivity(client, {
+      actorId: rows[0].user_id,
+      actorRole: "seller",
+      action: "seller_password_set",
+      entityType: "user",
+      entityId: rows[0].user_id,
+    });
     await client.query("COMMIT");
     res.json({
       message: "Password saved. You can now sign in with your seller ID.",
@@ -132,6 +140,14 @@ exports.setupPasswordInApp = async (req, res) => {
       "UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2;",
       [passwordHash, account.seller_user_id]
     );
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: "customer",
+      action: "seller_password_set",
+      entityType: "user",
+      entityId: account.seller_user_id,
+      details: { sellerId: account.seller_login_id },
+    });
     await client.query("COMMIT");
     res.json({
       message: "Seller password saved.",

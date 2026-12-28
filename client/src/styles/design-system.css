@@ -134,11 +134,43 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 /* Seller Add Product popup: match the cream, lightweight login-card language */
 .seller-add-modal {
   color: var(--ink);
-  scrollbar-gutter: stable;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 .seller-add-modal::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.portal-dialog-backdrop {
+  background: rgba(19, 25, 33, .62);
+  backdrop-filter: blur(3px);
+}
+.portal-dialog-panel {
+  max-height: min(88vh, 760px);
+  overflow-y: auto;
+  border: 1px solid rgba(19, 25, 33, .12);
+  border-radius: 24px;
+  background: #f7f5ee;
+  color: var(--ink);
+  box-shadow: 0 24px 72px rgba(19, 25, 33, .24);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.portal-dialog-panel::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.portal-dialog-panel--form {
+  max-height: min(92vh, 860px);
+}
+.modal-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.modal-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.activity-history-scroll {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+.activity-history-scroll::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
 .seller-add-modal form > div:not(.grid):not(.space-y-2) {
   min-width: 0;
 }
@@ -210,6 +242,13 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
   .seller-add-modal {
     max-height: 94vh;
   }
+  .portal-dialog-panel {
+    max-height: 90vh;
+    border-radius: 20px;
+  }
+  .portal-dialog-panel--form {
+    max-height: 94vh;
+  }
   .seller-add-modal form input:not([type="checkbox"]):not([type="file"]),
   .seller-add-modal form textarea,
   .seller-add-modal form select {
@@ -217,6 +256,262 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
   }
 }
 
+/* Admin pages use the same surfaces, controls, and table rhythm as Seller Center. */
+.dashboard-stat-card {
+  position: relative;
+  overflow: hidden;
+  transition: background-color .15s, border-color .15s;
+}
+.dashboard-stat-card::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: #FFA41C;
+  content: "";
+}
+.dashboard-stat-card:hover {
+  border-color: #e9b65f;
+  background-color: #fffdf9;
+}
+.dashboard-action-button {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(19, 25, 33, .6);
+  border-radius: 9999px;
+  background: #f7f5ee;
+  padding: 8px 16px;
+  color: #131921;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color .15s, border-color .15s;
+}
+.dashboard-action-button:hover:not(:disabled) {
+  border-color: #FFA41C;
+  background: #fff1e0;
+}
+.dashboard-action-button:focus-visible {
+  outline: 2px solid #FFA41C;
+  outline-offset: 2px;
+}
+.dashboard-action-button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.admin-portal .admin-stat-card {
+  border-radius: 6px;
+}
+.admin-portal [class*="overflow-hidden"][class*="rounded-"].border,
+.admin-portal aside[class*="rounded-"].border,
+.admin-portal div[class*="rounded-xl"][class*="border"][class*="bg-white"] {
+  border-radius: 6px !important;
+}
+.admin-portal tbody tr:hover {
+  background-color: #fff8ef !important;
+}
+.admin-portal input[type="search"],
+.admin-portal select {
+  border-radius: 9999px !important;
+  border-color: #cbd5e1 !important;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.admin-portal input[type="search"].admin-search-control {
+  height: 36px;
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+.admin-portal input:focus,
+.admin-portal select:focus,
+.admin-portal textarea:focus {
+  border-color: #131921 !important;
+  outline-color: #131921 !important;
+  --tw-ring-color: #131921 !important;
+}
+.admin-portal .admin-order-inline-select {
+  height: 36px;
+  min-height: 36px;
+  border: 1px solid #d1d5db;
+  border-radius: 9999px !important;
+  padding: 4px 28px 4px 12px !important;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.admin-portal .admin-order-inline-select.border-emerald-200 {
+  border-color: #a7f3d0;
+  background-color: #ecfdf5;
+  color: #047857;
+}
+.admin-portal .admin-order-inline-select.border-amber-200 {
+  border-color: #fde68a;
+  background-color: #fffbeb;
+  color: #b45309;
+}
+.admin-portal .admin-order-inline-select.border-red-200 {
+  border-color: #fecaca;
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+.admin-portal .admin-order-inline-select.border-slate-200 {
+  border-color: #e2e8f0;
+  background-color: #f1f5f9;
+  color: #334155;
+}
+.admin-portal .admin-order-inline-select:hover:not(:disabled) {
+  border-color: #e9b65f !important;
+}
+.admin-portal .admin-order-inline-select:disabled {
+  cursor: not-allowed;
+  opacity: .68;
+}
+.admin-portal .admin-order-inline-select option[value="approved"],
+.admin-portal .admin-order-inline-select option[value="active"],
+.admin-portal .admin-order-inline-select option[value="ready"],
+.admin-portal .admin-order-inline-select option[value="delivered"],
+.admin-portal .admin-order-inline-select option[value="confirmed"],
+.admin-portal .admin-order-inline-select option[value="paid"],
+.admin-portal .admin-order-inline-select option[value="collected"],
+.admin-portal .admin-order-inline-select option[value="refunded"] {
+  color: #047857;
+}
+.admin-portal .admin-order-inline-select option[value="pending"],
+.admin-portal .admin-order-inline-select option[value="placed"],
+.admin-portal .admin-order-inline-select option[value="processing"],
+.admin-portal .admin-order-inline-select option[value="packed"],
+.admin-portal .admin-order-inline-select option[value="shipped"],
+.admin-portal .admin-order-inline-select option[value="out_for_delivery"],
+.admin-portal .admin-order-inline-select option[value="returned"] {
+  color: #b45309;
+}
+.admin-portal .admin-order-inline-select option[value="cancelled"],
+.admin-portal .admin-order-inline-select option[value="rejected"],
+.admin-portal .admin-order-inline-select option[value="suspended"],
+.admin-portal .admin-order-inline-select option[value="failed"],
+.admin-portal .admin-order-inline-select option[value="declined"] {
+  color: #b91c1c;
+}
+.admin-portal .admin-status-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.admin-portal .admin-status-select {
+  min-height: 32px;
+  max-width: 210px;
+  appearance: none;
+  border-radius: 9999px !important;
+  padding: 5px 30px 5px 12px !important;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-transform: capitalize;
+  cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.admin-portal .admin-status-select:hover:not(:disabled) {
+  border-color: #e9b65f !important;
+}
+.admin-portal .admin-status-select:focus-visible {
+  outline: 2px solid #ffa41c;
+  outline-offset: 2px;
+}
+.admin-portal .admin-status-select:disabled {
+  cursor: not-allowed;
+  opacity: .72;
+}
+.admin-portal .admin-status-select-icon {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+}
+.admin-portal .admin-status-select option {
+  background: #fff;
+  color: #131921;
+}
+.admin-portal .admin-status-select option[value="approved"],
+.admin-portal .admin-status-select option[value="active"] {
+  color: #047857;
+}
+.admin-portal .admin-status-select option[value="pending"],
+.admin-portal .admin-status-select option[value="correction_requested"] {
+  color: #b45309;
+}
+.admin-portal .admin-status-select option[value="rejected"],
+.admin-portal .admin-status-select option[value="suspended"],
+.admin-portal .admin-status-select option[value="declined"] {
+  color: #b91c1c;
+}
+.admin-portal .seller-upload-control {
+  border-style: solid;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.admin-portal .seller-add-modal {
+  border-radius: 24px !important;
+  background: #f7f5ee;
+}
+
+.table-horizontal-scroll__header {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 12px;
+}
+.table-horizontal-scroll__title {
+  min-width: 0;
+  color: #131921;
+  font-size: 14px;
+  font-weight: 600;
+}
+.table-horizontal-scroll__actions,
+.table-horizontal-scroll__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.table-horizontal-scroll__actions {
+  flex-shrink: 0;
+}
+.table-horizontal-scroll__button {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 9999px;
+  background: var(--panel);
+  color: var(--ink-2);
+}
+.table-horizontal-scroll__button:hover:not(:disabled) {
+  border-color: #e9b65f;
+  background: #fff8ef;
+}
+.table-horizontal-scroll__button:focus-visible {
+  outline: 2px solid #ffa41c;
+  outline-offset: 2px;
+}
+.table-horizontal-scroll__button:disabled {
+  cursor: not-allowed;
+  opacity: .4;
+}
+.table-horizontal-scroll__viewport {
+  scrollbar-width: none;
+}
+.table-horizontal-scroll__viewport::-webkit-scrollbar {
+  display: none;
+}
 
 /* ===== PRODUCT-ADDITIONS (product detail page only; appended once by APPLY-FILES.bat) ===== */
 .pdp-wrap { max-width: 1344px; margin: 0 auto; padding: 0 48px; }
@@ -241,6 +536,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .pdp-specs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
 .pdp-modal-bg { position: fixed; inset: 0; z-index: 50; background: rgba(17,17,17,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .pdp-modal { width: min(640px, 100%); max-height: 92vh; overflow-y: auto; background: var(--panel); border-radius: 24px; padding: 28px; display: flex; flex-direction: column; gap: 16px; }
+.delivery-confirm-modal { width: min(520px, 100%); max-height: calc(100dvh - 32px); padding: 20px; gap: 12px; }
 .pdp-map { height: 300px; border-radius: 20px; overflow: hidden; background: var(--surface); }
 .pdp-related { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
 @media (max-width: 1023px) {
@@ -284,6 +580,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 
 /* ===== AUTH-ADDITIONS (login/sign-up modal and standalone pages reuse the landing AuthCard; appended once) ===== */
 .auth-modal-panel { position: relative; width: min(480px, 100%); overflow: visible; background: var(--bg); border: 1px solid var(--line); border-radius: 28px; }
+.auth-modal-panel.auth-bubble-dialog { overflow-y: auto; }
+.auth-bubble-textarea { width: 100%; min-height: 96px; padding: 10px 0; resize: vertical; border: 0; border-bottom: 1px solid rgba(17,17,17,.28); border-radius: 0; background: transparent; color: var(--ink); font-size: 14px; outline: none; transition: border-color .15s, box-shadow .15s; }
+.auth-bubble-textarea:focus { border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
 .auth-modal-close { position: absolute; top: 16px; right: 16px; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--ink); font-size: 20px; cursor: pointer; z-index: 1; }
 .auth-page { width: min(480px, 100%); background: var(--bg); border: 1px solid var(--line); border-radius: 28px; }
 .auth-notice { margin: 0 0 8px; text-align: center; font-size: 14px; line-height: 1.45; color: var(--ink-2); }

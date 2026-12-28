@@ -19,13 +19,28 @@ function toSlug(name) {
     .replace(/^-+|-+$/g, "");
 }
 
+async function notifyAdminsOfSellerApplication(seller) {
+  const admins = await pool.query(
+    "SELECT id FROM users WHERE role = 'admin' AND status = 'active';"
+  );
+  for (const admin of admins.rows) {
+    await createNotification(pool, {
+      userId: admin.id,
+      title: "Seller application needs review",
+      message: `${seller.store_name} submitted a seller application.`,
+      type: "seller",
+      link: "/admin/dashboard",
+    });
+  }
+}
+
 const VALID_ITEM_TRANSITIONS = {
   placed: ["confirmed", "processing"],
   pending: ["confirmed"],
-  confirmed: ["processing", "packed"],
-  processing: ["packed", "shipped"],
+  confirmed: ["processing"],
+  processing: ["shipped"],
   packed: ["shipped"],
-  shipped: ["delivered"],
+  shipped: ["out_for_delivery"],
 };
 
 // POST /api/seller/apply
@@ -73,6 +88,15 @@ exports.apply = async (req, res) => {
          RETURNING *;`,
         [storeName, storeSlug, storeDescription, contactEmail, contactPhone, businessAddress, req.userId]
       );
+      await logActivity(pool, {
+        actorId: req.userId,
+        actorRole: req.userRole,
+        action: "seller_applied",
+        entityType: "seller",
+        entityId: upd.rows[0].id,
+        details: { storeName },
+      });
+      await notifyAdminsOfSellerApplication(upd.rows[0]);
       return res.json(upd.rows[0]);
     }
 
@@ -92,6 +116,7 @@ exports.apply = async (req, res) => {
       entityId: created.rows[0].id,
       details: { storeName },
     });
+    await notifyAdminsOfSellerApplication(created.rows[0]);
 
     res.status(201).json(created.rows[0]);
   } catch (err) {
@@ -129,7 +154,7 @@ async function computeSellerFinancials(sellerId) {
        COALESCE(SUM(oi.commission_amount) FILTER (WHERE oi.status <> 'cancelled'), 0)::numeric AS total_commission,
        COALESCE(SUM(oi.seller_net) FILTER (WHERE oi.status <> 'cancelled'), 0)::numeric AS net_earnings,
        COALESCE(SUM(oi.seller_net) FILTER (WHERE oi.status = 'delivered'), 0)::numeric AS eligible_earnings,
-       COALESCE(SUM(oi.seller_net) FILTER (WHERE oi.status IN ('placed','confirmed','processing','packed','shipped')), 0)::numeric AS pending_settlement
+       COALESCE(SUM(oi.seller_net) FILTER (WHERE oi.status IN ('placed','confirmed','processing','packed','shipped','out_for_delivery')), 0)::numeric AS pending_settlement
      FROM order_items oi
      WHERE oi.seller_id = $1;`,
     [sellerId]
@@ -228,10 +253,22 @@ exports.dashboard = async (req, res) => {
 exports.listReports = async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT r.*, p.name AS product_name
+      `SELECT r.*, p.name AS product_name, u.name AS reporter_name, u.email AS reporter_email,
+              COALESCE(recipient.is_read, r.is_read) AS is_read,
+              o.status AS order_status,
+              order_items.product_names AS order_products
        FROM reports r
        LEFT JOIN products p ON p.id = r.product_id
-       WHERE r.seller_id = $1
+       LEFT JOIN users u ON u.id = r.reporter_id
+       LEFT JOIN report_seller_recipients recipient
+         ON recipient.report_id = r.id AND recipient.seller_id = $1
+       LEFT JOIN orders o ON r.target_type = 'order' AND o.id = r.target_id
+       LEFT JOIN LATERAL (
+         SELECT string_agg(oi.product_name, ', ' ORDER BY oi.id) AS product_names
+         FROM order_items oi
+         WHERE oi.order_id = r.target_id AND oi.seller_id = $1
+       ) order_items ON TRUE
+       WHERE r.seller_id = $1 OR recipient.seller_id = $1
        ORDER BY r.created_at DESC;`,
       [req.seller.id]
     );
@@ -248,6 +285,23 @@ exports.markReportRead = async (req, res) => {
     return res.status(400).json({ message: "Invalid report." });
   }
   try {
+    const recipient = await pool.query(
+      `UPDATE report_seller_recipients SET is_read = TRUE
+       WHERE report_id = $1 AND seller_id = $2
+       RETURNING report_id AS id, is_read;`,
+      [id, req.seller.id]
+    );
+    if (recipient.rows.length > 0) {
+      await logActivity(pool, {
+        actorId: req.userId,
+        actorRole: "seller",
+        action: "seller_report_read",
+        entityType: "report",
+        entityId: id,
+      });
+      return res.json(recipient.rows[0]);
+    }
+
     const { rows } = await pool.query(
       `UPDATE reports SET is_read = TRUE, updated_at = NOW()
        WHERE id = $1 AND seller_id = $2
@@ -255,6 +309,13 @@ exports.markReportRead = async (req, res) => {
       [id, req.seller.id]
     );
     if (rows.length === 0) return res.status(404).json({ message: "Report not found." });
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: "seller",
+      action: "seller_report_read",
+      entityType: "report",
+      entityId: id,
+    });
     res.json(rows[0]);
   } catch (err) {
     console.error("Mark report read error:", err);
@@ -568,6 +629,14 @@ exports.toggleProduct = async (req, res) => {
     if (upd.rows.length === 0) {
       return res.status(404).json({ message: "Product not found." });
     }
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: "seller",
+      action: upd.rows[0].is_active ? "product_activated" : "product_deactivated",
+      entityType: "product",
+      entityId: productId,
+      details: { name: upd.rows[0].name },
+    });
     res.json(upd.rows[0]);
   } catch (err) {
     console.error("Toggle product error:", err);
@@ -580,9 +649,25 @@ exports.listOrders = async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT oi.*, o.status AS order_status, o.payment_method, o.payment_status,
-              o.ship_receiver_name, o.ship_phone, o.ship_address, o.created_at AS order_created_at
+              o.ship_receiver_name, o.ship_phone, o.ship_address, o.created_at AS order_created_at,
+              confirmation.expires_at AS cod_code_expires_at,
+              confirmation.last_issued_at AS cod_code_issued_at,
+              confirmation.driver_confirmed_at AS cod_driver_confirmed_at,
+              driver.username AS cod_driver_confirmed_by,
+              confirmation.failed_attempts AS cod_failed_attempts,
+              collection.note AS cod_collection_report,
+              collection.created_at AS cod_collection_reported_at
        FROM order_items oi
        JOIN orders o ON o.id = oi.order_id
+       LEFT JOIN cod_delivery_confirmations confirmation ON confirmation.order_item_id = oi.id
+       LEFT JOIN users driver ON driver.id = confirmation.driver_confirmed_by
+       LEFT JOIN LATERAL (
+         SELECT h.note, h.created_at
+         FROM order_status_history h
+         WHERE h.order_item_id = oi.id AND h.status = 'payment_reported'
+         ORDER BY h.created_at DESC, h.id DESC
+         LIMIT 1
+       ) collection ON TRUE
        WHERE oi.seller_id = $1
        ORDER BY o.created_at DESC, oi.id DESC;`,
       [req.seller.id]
@@ -590,6 +675,47 @@ exports.listOrders = async (req, res) => {
     res.json(rows);
   } catch (err) {
     console.error("Seller orders error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+// GET /api/seller/receipts
+exports.listCodReceipts = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT oi.id AS order_item_id, oi.order_id, oi.product_name, oi.quantity,
+              oi.line_total, oi.status AS item_status, o.created_at AS order_created_at,
+              o.status AS order_status, o.payment_method, o.payment_status,
+              o.ship_receiver_name, o.ship_phone, confirmation.expires_at AS code_expires_at,
+              confirmation.last_issued_at AS code_issued_at,
+              confirmation.failed_attempts, confirmation.driver_confirmed_at,
+              driver.username AS driver_confirmed_by,
+              COALESCE(
+                (
+                  SELECT json_agg(json_build_object(
+                    'status', h.status, 'note', h.note, 'created_at', h.created_at
+                  ) ORDER BY h.created_at ASC, h.id ASC)
+                  FROM order_status_history h
+                  WHERE h.order_item_id = oi.id
+                    AND h.status IN (
+                      'cod_pin_issued',
+                      'cod_driver_handoff_confirmed',
+                      'delivery_overdue_alert'
+                    )
+                ),
+                '[]'
+              ) AS handoff_history
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       LEFT JOIN cod_delivery_confirmations confirmation ON confirmation.order_item_id = oi.id
+       LEFT JOIN users driver ON driver.id = confirmation.driver_confirmed_by
+       WHERE oi.seller_id = $1
+       ORDER BY o.created_at DESC, oi.id DESC;`,
+      [req.seller.id]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("Seller COD receipts error:", err);
     res.status(500).json({ message: "Server Error" });
   }
 };
@@ -636,7 +762,7 @@ exports.updateOrderItemStatus = async (req, res) => {
       "SELECT status FROM order_items WHERE order_id = $1 AND status <> 'cancelled';",
       [item.order_id]
     );
-    const stageOrder = ["placed", "confirmed", "processing", "packed", "shipped", "delivered"];
+    const stageOrder = ["placed", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered"];
     const minStageIdx = Math.min(
       ...allItems.rows.map((r) => {
         const idx = stageOrder.indexOf(r.status);
@@ -666,6 +792,19 @@ exports.updateOrderItemStatus = async (req, res) => {
       link: `/orders/${item.order_id}`,
     });
 
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: "seller",
+      action: "seller_order_item_status_updated",
+      entityType: "order",
+      entityId: item.order_id,
+      details: {
+        orderItemId: itemId,
+        productName: item.product_name,
+        fromStatus: item.status,
+        toStatus: nextStatus,
+      },
+    });
     await client.query("COMMIT");
     res.json(upd.rows[0]);
   } catch (err) {

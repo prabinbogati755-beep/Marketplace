@@ -14,6 +14,7 @@ import { useCart } from "../hooks/useCart";
 import { useToast } from "../hooks/useToast";
 import { useWishlist } from "../hooks/useWishlist";
 import { useCustomerActionBlocker } from "../hooks/useCustomerActionBlocker";
+import ProductTrustBadge from "../components/common/ProductTrustBadge";
 
 function seededShuffle(array, seed) {
   let m = array.length;
@@ -82,6 +83,10 @@ function EditorialProductTile({ product, wide = false }) {
             wide ? "aspect-[4/5] lg:aspect-[1.63/1]" : "aspect-[4/5]"
           }`}
         >
+          <ProductTrustBadge
+            product={product}
+            className="absolute left-3 top-3 z-10 shadow-sm"
+          />
           {imageUrl ? (
             <img
               src={imageUrl}

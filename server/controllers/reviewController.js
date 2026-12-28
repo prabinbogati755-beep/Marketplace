@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const { logActivity } = require("../utils/logger");
 
 async function recalcProductRating(client, productId) {
   await client.query(
@@ -62,7 +63,7 @@ exports.create = async (req, res) => {
        JOIN order_items oi ON oi.order_id = o.id
        WHERE o.user_id = $1
          AND oi.product_id = $2
-         AND o.status IN ('delivered', 'confirmed', 'shipped', 'packed', 'processing', 'placed')
+         AND o.status IN ('delivered', 'confirmed', 'shipped', 'out_for_delivery', 'packed', 'processing', 'placed')
        ORDER BY o.created_at DESC
        LIMIT 1;`,
       [req.userId, productId]
@@ -94,6 +95,14 @@ exports.create = async (req, res) => {
     }
 
     await recalcProductRating(client, productId);
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: existing.rows.length > 0 ? "review_updated" : "review_created",
+      entityType: "review",
+      entityId: saved.rows[0].id,
+      details: { productId, rating, verifiedPurchase: isVerified },
+    });
     await client.query("COMMIT");
     res.status(201).json(saved.rows[0]);
   } catch (err) {
@@ -133,6 +142,14 @@ exports.update = async (req, res) => {
       return res.status(404).json({ message: "Review not found." });
     }
     await recalcProductRating(client, upd.rows[0].product_id);
+    await logActivity(client, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "review_updated",
+      entityType: "review",
+      entityId: id,
+      details: { productId: upd.rows[0].product_id, rating },
+    });
     await client.query("COMMIT");
     res.json(upd.rows[0]);
   } catch (err) {

@@ -4,29 +4,21 @@ import { ToastContext } from "./ToastContextInstance";
 
 const STYLES = {
   success: {
-    box: "from-emerald-500 to-green-600",
+    box: "border border-slate-300 bg-[#232F3E] text-white",
     Icon: CheckCircle2,
   },
   error: {
-    box: "from-rose-500 to-red-600",
+    box: "border border-red-200 bg-white text-red-700",
     Icon: XCircle,
   },
   info: {
-    box: "from-sky-500 to-blue-600",
+    box: "border border-slate-300 bg-white text-[#131921]",
     Icon: Info,
   },
   warning: {
     Icon: AlertTriangle,
   },
 };
-
-const CSS = `
-@keyframes bw-toast-in {
-  from { opacity: 0; transform: translateX(40px) scale(0.96); }
-  to   { opacity: 1; transform: translateX(0) scale(1); }
-}
-.bw-toast { animation: bw-toast-in 0.25s ease-out; }
-`;
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
@@ -49,7 +41,6 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={toast}>
       {children}
 
-      <style>{CSS}</style>
       <div
         className="pointer-events-none fixed bottom-5 right-5 z-[20000] flex w-[calc(100%-2.5rem)] max-w-sm flex-col gap-3"
         aria-live="polite"
@@ -63,9 +54,9 @@ export function ToastProvider({ children }) {
               role={isWarning ? "status" : undefined}
               className={`bw-toast pointer-events-auto flex ${
                 isWarning
-                  ? "items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-rose-950 shadow-lg"
-                  : `items-start gap-3 rounded-xl bg-gradient-to-r ${box} px-4 py-3 text-white shadow-xl ring-1 ring-black/10`
-              }`}
+                  ? "items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-[#131921]"
+                  : `items-start gap-3 rounded-md ${box} px-4 py-3 shadow-md`
+              } transition-colors`}
             >
               {isWarning ? (
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-rose-200 bg-white text-rose-600">

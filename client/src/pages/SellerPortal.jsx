@@ -1,28 +1,56 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Box,
+  Download,
   Loader2,
+  Mail,
   Package,
   Plus,
   Search,
+  ShoppingCart,
   Trash2,
   Upload,
+  Wallet,
   X,
   LayoutDashboard,
   FileText,
 } from "lucide-react";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
+import HorizontalTableScroll from "../components/common/HorizontalTableScroll";
 import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "orders", label: "Orders", icon: ShoppingCart },
+  { id: "receipts", label: "Receipts", icon: FileText },
   { id: "products", label: "My Products", icon: Package },
   { id: "reports", label: "Reports", icon: FileText },
 ];
+
+const SELLER_ORDER_TRANSITIONS = {
+  placed: ["confirmed", "processing"],
+  pending: ["confirmed"],
+  confirmed: ["processing"],
+  processing: ["shipped"],
+  packed: ["shipped"],
+  shipped: ["out_for_delivery"],
+};
+
+const SELLER_STATUS_LABELS = {
+  placed: "Placed",
+  confirmed: "Confirmed",
+  processing: "Preparing order",
+  packed: "Packed",
+  shipped: "Handed to delivery",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+};
+
+const sellerStatusLabel = (status) =>
+  SELLER_STATUS_LABELS[status] || String(status || "").replace(/_/g, " ");
 
 const money = (value) =>
   `Rs. ${Number(value || 0).toLocaleString("en-US", {
@@ -36,15 +64,31 @@ function formatDate(value) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function formatTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
 function StatusBadge({ value, className = "" }) {
   const status = String(value || "").toLowerCase();
-  const label = status ? status.replace(/_/g, " ") : "Unknown";
+  const label = status === "cod_pin_attempts_exhausted"
+    ? "PIN failed"
+    : status ? status.replace(/_/g, " ") : "Unknown";
   const classes =
     status === "approved" || status === "ready" || status === "active"
       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
       : status === "pending" || status === "requested" || status === "in_review" || status === "in_progress"
         ? "border-amber-200 bg-amber-50 text-amber-700"
-        : status === "rejected" || status === "declined"
+        : status === "rejected" || status === "declined" || status === "failed" || status === "cod_pin_attempts_exhausted"
           ? "border-red-200 bg-red-50 text-red-700"
           : "border-slate-200 bg-slate-100 text-slate-700";
 
@@ -69,9 +113,63 @@ function createSubmissionId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
+function exportReportsCsv(reports) {
+  const rows = [
+    ["Date", "Time", "Reporter", "Email", "Title", "Product", "Reason", "Message"],
+    ...reports.map((report) => [
+      formatDate(report.created_at),
+      formatTime(report.created_at),
+      report.reporter_name,
+      report.reporter_email,
+      report.title,
+      report.product_name,
+      report.reason,
+      report.description,
+    ]),
+  ];
+  const csv = rows.map((row) => row.map((value) => {
+    let text = String(value ?? "");
+    if (/^[=+\-@]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  }).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "buywise-seller-reports.csv";
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function exportSellerProductsCsv(products) {
+  const rows = [
+    ["Product", "Category", "Status", "3D Request", "Date", "Time"],
+    ...products.map((product) => [
+      product.name,
+      product.category,
+      product.status,
+      product.request_3d_status,
+      formatDate(product.created_at),
+      formatTime(product.created_at),
+    ]),
+  ];
+  const csv = rows.map((row) => row.map((value) => {
+    let text = String(value ?? "");
+    if (/^[=+\-@]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  }).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "buywise-seller-products.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 export default function SellerPortal() {
-  const { token, user, seller } = useAuth();
-  const { showToast } = useToast();
+  const { token, user } = useAuth();
+  const showToast = useToast();
 
   const suspendedSeller = user?.role === "seller" && user?.status === "suspended";
   const [section, setSection] = useState(suspendedSeller ? "reports" : "dashboard");
@@ -80,11 +178,25 @@ export default function SellerPortal() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sellerDashboard, setSellerDashboard] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
+  const [orderActionId, setOrderActionId] = useState(null);
+  const [receipts, setReceipts] = useState([]);
+  const [receiptsLoading, setReceiptsLoading] = useState(true);
+  const [receiptsError, setReceiptsError] = useState("");
   const [reports, setReports] = useState([]);
+  const [reportsLoading, setReportsLoading] = useState(true);
+  const [reportsError, setReportsError] = useState("");
+  const [reportsRetry, setReportsRetry] = useState(0);
   const [selectedReportId, setSelectedReportId] = useState(null);
+  const [reportDetailOpen, setReportDetailOpen] = useState(false);
 
   const [query, setQuery] = useState("");
+  const [orderSearch, setOrderSearch] = useState("");
   const [selected, setSelected] = useState(null);
+  const productDetailDialogRef = useRef(null);
+  const [brokenImageUrls, setBrokenImageUrls] = useState(() => new Set());
 
   // Add Product modal state
   const [addOpen, setAddOpen] = useState(false);
@@ -105,15 +217,40 @@ export default function SellerPortal() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [submissionId, setSubmissionId] = useState(() => createSubmissionId());
-  const [publishSuccessOpen, setPublishSuccessOpen] = useState(false);
 
   // Delete confirmation modal state
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [removeSuccessOpen, setRemoveSuccessOpen] = useState(false);
 
   // Request 3D for existing product
   const [requesting3dId, setRequesting3dId] = useState(null);
+
+  useEffect(() => {
+    if (!selected) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !requesting3dId) setSelected(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selected, requesting3dId]);
+
+  useEffect(() => {
+    if (!reportDetailOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setReportDetailOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [reportDetailOpen]);
+
+  function markImageBroken(url) {
+    setBrokenImageUrls((previous) => {
+      if (previous.has(url)) return previous;
+      const next = new Set(previous);
+      next.add(url);
+      return next;
+    });
+  }
 
   const api = useCallback(
     async (path, options = {}) => {
@@ -154,6 +291,32 @@ export default function SellerPortal() {
     }
   }, [api, token]);
 
+  const loadOrders = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data = await api("/api/seller/orders");
+      setOrders(Array.isArray(data) ? data : []);
+      setOrdersError("");
+    } catch (err) {
+      setOrdersError(err.message || "Could not load orders.");
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [api, token]);
+
+  const loadReceipts = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data = await api("/api/seller/receipts");
+      setReceipts(Array.isArray(data) ? data : []);
+      setReceiptsError("");
+    } catch (err) {
+      setReceiptsError(err.message || "Could not load receipts.");
+    } finally {
+      setReceiptsLoading(false);
+    }
+  }, [api, token]);
+
   useEffect(() => {
     if (suspendedSeller) return undefined;
     Promise.resolve().then(() => {
@@ -163,7 +326,29 @@ export default function SellerPortal() {
   }, [loadData, suspendedSeller]);
 
   useEffect(() => {
+    if (suspendedSeller) return undefined;
+    const refreshSellerActions = async () => {
+      loadOrders();
+      loadReceipts();
+      try {
+        const data = await api("/api/seller/products");
+        setProducts(Array.isArray(data) ? data : []);
+      } catch (err) {
+        console.error("Refresh seller product actions failed:", err);
+      }
+    };
+    refreshSellerActions();
+    const interval = window.setInterval(refreshSellerActions, 15_000);
+    window.addEventListener("focus", refreshSellerActions);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshSellerActions);
+    };
+  }, [api, loadOrders, loadReceipts, suspendedSeller]);
+
+  useEffect(() => {
     if (!token) return;
+    let active = true;
     const loadSellerSections = async () => {
       try {
         if (!suspendedSeller) {
@@ -176,16 +361,24 @@ export default function SellerPortal() {
         }
         const reportsRes = await api("/api/seller/reports");
         const nextReports = Array.isArray(reportsRes) ? reportsRes : [];
-        setReports(nextReports);
-        setSelectedReportId((current) => current || nextReports[0]?.id || null);
-      } catch {
-        // Section loading errors are shown by their own empty states.
+        if (active) {
+          setReports(nextReports);
+          setReportsError("");
+          setSelectedReportId((current) => current || nextReports[0]?.id || null);
+        }
+      } catch (loadError) {
+        if (active) setReportsError(loadError.message || "Could not load reports.");
+      } finally {
+        if (active) setReportsLoading(false);
       }
     };
     loadSellerSections();
     const interval = window.setInterval(loadSellerSections, 10_000);
-    return () => window.clearInterval(interval);
-  }, [api, suspendedSeller, token]);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [api, reportsRetry, suspendedSeller, token]);
 
   useEffect(() => {
     if (suspendedSeller) return undefined;
@@ -208,6 +401,63 @@ export default function SellerPortal() {
       );
     });
   }, [products, query]);
+  const filteredOrders = useMemo(() => {
+    const needle = orderSearch.trim().toLowerCase();
+    if (!needle) return orders;
+    return orders.filter((item) => [
+      item.order_id,
+      item.product_name,
+      item.ship_receiver_name,
+      item.ship_phone,
+      item.ship_address,
+      item.status,
+      item.payment_status,
+    ].filter(Boolean).join(" ").toLowerCase().includes(needle));
+  }, [orders, orderSearch]);
+  const selectedImages = selected
+    ? Array.isArray(selected.images) && selected.images.length > 0
+      ? selected.images
+      : selected.image
+        ? [selected.image]
+        : []
+    : [];
+  const sellerBadgeCounts = {
+    orders: orders.filter((item) => ["pending", "placed", "confirmed", "processing"].includes(item.status)).length,
+    products: products.filter((product) =>
+      ["correction_requested", "rejected"].includes(product.status) ||
+      product.request_3d_status === "declined"
+    ).length,
+    reports: reports.filter((report) => !report.is_read).length,
+    receipts: receipts.filter((receipt) =>
+      receipt.payment_method === "cash_on_delivery" &&
+      receipt.item_status === "delivered" &&
+      receipt.payment_status === "pending"
+    ).length,
+  };
+  const sellerNavItems = NAV_ITEMS.map((item) => ({
+    ...item,
+    badgeCount: sellerBadgeCounts[item.id] || 0,
+  }));
+
+  async function updateOrderItemStatus(item, status) {
+    setOrderActionId(item.id);
+    try {
+      await api(`/api/seller/orders/${item.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      showToast(`Order item updated to ${status.replace(/_/g, " ")}.`, "success");
+      await loadOrders();
+    } catch (err) {
+      showToast(err.message || "Could not update order status.", "error");
+    } finally {
+      setOrderActionId(null);
+    }
+  }
+
+  useEffect(() => {
+    if (selected) productDetailDialogRef.current?.scrollTo({ top: 0 });
+  }, [selected]);
 
   async function handleImageFiles(event) {
     const files = Array.from(event.target.files || []);
@@ -343,7 +593,6 @@ export default function SellerPortal() {
       setFormError("Please upload at least 1 product image.");
       return;
     }
-
     setSubmitting(true);
     try {
       await api("/api/seller/products", {
@@ -365,7 +614,7 @@ export default function SellerPortal() {
       });
       setAddOpen(false);
       resetForm();
-      setPublishSuccessOpen(true);
+      showToast("Product submitted for review.", "success");
       await loadData();
     } catch (err) {
       setFormError(err.message);
@@ -384,7 +633,6 @@ export default function SellerPortal() {
       showToast(res.message || "Product removed.", "success");
       setDeleteTarget(null);
       if (selected?.id === deleteTarget.id) setSelected(null);
-      setRemoveSuccessOpen(true);
       await loadData();
     } catch (err) {
       showToast(err.message, "error");
@@ -401,6 +649,7 @@ export default function SellerPortal() {
         body: JSON.stringify({}),
       });
       showToast("3D model request submitted.", "success");
+      if (selected?.id === productId) setSelected(null);
       await loadData();
     } catch (err) {
       showToast(err.message, "error");
@@ -412,61 +661,97 @@ export default function SellerPortal() {
   return (
     <DashboardShell
       title="My Products"
-      subtitle={seller?.store_name || user?.name || "Seller"}
-      items={suspendedSeller ? NAV_ITEMS.filter((item) => item.id === "reports") : NAV_ITEMS}
+      items={suspendedSeller ? sellerNavItems.filter((item) => item.id === "reports") : sellerNavItems}
       active={section}
-      onChange={setSection}
+      onChange={(nextSection) => {
+        setSection(nextSection);
+        setSelected(null);
+      }}
       sellerStyle
+      className="seller-portal"
     >
       {suspendedSeller && section !== "reports" ? null : section === "dashboard" && !suspendedSeller ? (
         <div className="space-y-5">
-          <div className="flex items-end justify-between">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
             <div>
-              <h2 className="text-3xl font-light">Dashboard</h2>
-              <p className="t-small mt-1">Your items and sales.</p>
+              <p className="flex items-baseline gap-2 text-sm">
+                <span className="font-semibold tracking-tight">
+                  <span className="text-[#131921]">Buy</span>
+                  <span className="text-[#FFA41C]">Wise</span>
+                </span>
+                <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
+                  Seller Center
+                </span>
+              </p>
+              <h2 className="mt-3 text-3xl font-light">Dashboard</h2>
             </div>
-            <button type="button" onClick={() => {
-              const rows = sellerDashboard?.items || [];
-              const csv = [
-                ["Name","Category","Date added","Date removed","Price","Units sold","Earned"],
-                ...rows.map((p) => [p.name,p.category,p.created_at,p.deleted_at,p.price,p.units_sold,p.earned]),
-              ].map((row) => row.map((v) => `"${String(v ?? "").replaceAll('"','""')}"`).join(",")).join("\n");
-              const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-              const a = document.createElement("a");
-              a.href=url; a.download="buywise-seller-dashboard.csv"; a.click();
-              URL.revokeObjectURL(url);
-            }} className="rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em]">Download CSV</button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const rows = sellerDashboard?.items || [];
+                  const csv = [
+                    ["Name", "Category", "Date added", "Date removed", "Price", "Units sold", "Earned"],
+                    ...rows.map((p) => [p.name, p.category, p.created_at, p.deleted_at, p.price, p.units_sold, p.earned]),
+                  ].map((row) => row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(",")).join("\n");
+                  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "buywise-seller-dashboard.csv";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#131921] hover:bg-slate-50"
+              >
+                <Download size={14} />
+                Download CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setAddOpen(true);
+                }}
+                className="dashboard-action-button"
+              >
+                <Plus size={14} />
+                Add product
+              </button>
+            </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[
-              ["Items added", sellerDashboard?.listings?.total_listings ?? 0],
-              ["Units sold", sellerDashboard?.financials?.items_sold ?? 0],
-              ["Money earned", money(sellerDashboard?.financials?.gross_sales)],
-              ["Removed", sellerDashboard?.removed ?? 0],
-            ].map(([label,value]) => (
-              <div key={label} className="rounded-[32px] border border-slate-200 bg-white p-5">
-                <p className="t-small">{label}</p>
-                <p className="mt-3 text-3xl font-light">{value}</p>
-              </div>
+              { label: "Items added", value: sellerDashboard?.listings?.total_listings ?? 0, Icon: Package },
+              { label: "Units sold", value: sellerDashboard?.financials?.items_sold ?? 0, Icon: ShoppingCart },
+              { label: "Money earned", value: money(sellerDashboard?.financials?.gross_sales), Icon: Wallet },
+              { label: "Removed", value: sellerDashboard?.removed ?? 0, Icon: Trash2 },
+            ].map(({ label, value, Icon }) => (
+              <section key={label} className="dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
+                  <Icon size={18} strokeWidth={1.7} className="text-[#c96a00]" aria-hidden="true" />
+                </div>
+                <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{value}</p>
+              </section>
             ))}
           </div>
-          <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-base">
-                <thead className="border-b border-slate-200 bg-slate-50 text-sm font-semibold uppercase text-slate-500">
+          <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+            <HorizontalTableScroll title="Product activity">
+              <table className="w-full min-w-[1000px] text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                   <tr>
-                    <th className="px-6 py-4">Item</th>
-                    <th className="px-6 py-4">Date added</th>
-                    <th className="px-6 py-4">Date removed</th>
-                    <th className="px-6 py-4">Price</th>
-                    <th className="px-6 py-4">Units sold</th>
-                    <th className="px-6 py-4">Earned</th>
+                    <th className="px-4 py-2">Item</th>
+                    <th className="px-4 py-2">Date added</th>
+                    <th className="px-4 py-2">Date removed</th>
+                    <th className="px-4 py-2">Price</th>
+                    <th className="px-4 py-2">Units sold</th>
+                    <th className="px-4 py-2">Earned</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {(sellerDashboard?.items || []).length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                         No product activity yet.
                       </td>
                     </tr>
@@ -476,39 +761,378 @@ export default function SellerPortal() {
                         key={p.id}
                         className="odd:bg-white even:bg-slate-50/50 hover:bg-[#fff8ef]"
                       >
-                        <td className="px-6 py-4 font-semibold text-slate-900">{p.name}</td>
-                        <td className="px-6 py-4 text-slate-600">{formatDate(p.created_at)}</td>
-                        <td className="px-6 py-4 text-slate-600">{formatDate(p.deleted_at)}</td>
-                        <td className="px-6 py-4 text-slate-700">{money(p.price)}</td>
-                        <td className="px-6 py-4 text-slate-700">{p.units_sold}</td>
-                        <td className="px-6 py-4 font-medium text-slate-900">{money(p.earned)}</td>
+                        <td className="px-4 py-2 font-semibold text-slate-900">{p.name}</td>
+                        <td className="px-4 py-2 text-slate-600">{formatDate(p.created_at)}</td>
+                        <td className="px-4 py-2 text-slate-600">{formatDate(p.deleted_at)}</td>
+                        <td className="px-4 py-2 text-slate-700">{money(p.price)}</td>
+                        <td className="px-4 py-2 text-slate-700">{p.units_sold}</td>
+                        <td className="px-4 py-2 font-medium text-slate-900">{money(p.earned)}</td>
                       </tr>
                     ))
                   )}
                 </tbody>
               </table>
+            </HorizontalTableScroll>
+          </section>
+        </div>
+      ) : section === "orders" && !suspendedSeller ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-4">
+            <div>
+              <h2 className="text-2xl font-light text-[#131921]">Orders</h2>
+              <p className="mt-1 text-sm text-slate-500">Update fulfilment and review delivery-person handoff confirmations.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-40 sm:w-48">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={orderSearch}
+                  onChange={(event) => setOrderSearch(event.target.value)}
+                  aria-label="Search seller orders"
+                  placeholder="Search orders..."
+                  className="w-full rounded-full border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs outline-none focus:border-[#FFA41C]"
+                />
+              </div>
+              <button type="button" onClick={loadOrders} className="dashboard-action-button">
+                Refresh orders
+              </button>
             </div>
           </div>
-        </div>
-      ) : section === "reports" ? (
-        <div className="rounded-[32px] border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between"><h2 className="text-3xl font-light">Reports</h2><button type="button" onClick={() => {
-            const csv = [["Date","Title","Product","Message"], ...reports.map((r)=>[r.created_at,r.title,r.product_name,r.description||r.reason])].map(row=>row.map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(",")).join("\n");
-            const url=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); const a=document.createElement("a"); a.href=url;a.download="buywise-seller-reports.csv";a.click();URL.revokeObjectURL(url);
-          }} className="rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em]">Download CSV</button></div>
-          {reports.length === 0 ? <p className="p-10 text-center t-small">No reports.</p> : (
-            <div className="mt-5 grid gap-4 md:grid-cols-[280px_1fr]">
-              <div className="space-y-2">{reports.map((r)=>(
-                <button key={r.id} type="button" onClick={async()=>{setSelectedReportId(r.id); try{await api(`/api/seller/reports/${r.id}/read`,{method:"PATCH"}); setReports((prev)=>prev.map((x)=>x.id===r.id?{...x,is_read:true}:x));}catch (err) { showToast(err.message || "Could not update report.", "error"); }}} className={`w-full rounded-2xl border p-3 text-left ${selectedReportId === r.id ? "bg-[#fff1e0]" : ""}`}>
-                  <div className="flex justify-between gap-2"><strong className="text-sm">{r.title || r.reason}</strong>{!r.is_read && <span className="h-2 w-2 rounded-full bg-orange-500"/>}</div>                  <p className="t-small">{formatDate(r.created_at)}</p>
-                </button>
-              ))}</div>
-              {(() => { const selectedReport = reports.find((report) => report.id === selectedReportId) || reports[0]; return (
-                <div className="rounded-2xl border p-5"><p className="t-small">{formatDate(selectedReport?.created_at)}</p><h3 className="mt-2 text-xl">{selectedReport?.title || selectedReport?.reason}</h3><p className="mt-4 text-sm">{selectedReport?.description || selectedReport?.reason}</p></div>
-              ); })()}
+          {ordersLoading && orders.length === 0 ? (
+            <div className="space-y-3">
+              {[0, 1, 2].map((index) => <div key={index} className="h-20 animate-pulse rounded-xl border border-slate-200 bg-white" />)}
+            </div>
+          ) : ordersError ? (
+            <div className="rounded-xl border border-red-200 bg-white p-8 text-center">
+              <p className="text-sm text-red-700">{ordersError}</p>
+              <button type="button" onClick={loadOrders} className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                Retry
+              </button>
+            </div>
+          ) : orders.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+              <ShoppingCart size={32} className="mx-auto text-slate-300" />
+              <p className="mt-3 font-medium text-slate-800">No orders yet.</p>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+              <HorizontalTableScroll title="Order items">
+                <table className="w-full min-w-[1200px] text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Order / item</th>
+                      <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3">Time</th>
+                      <th className="px-4 py-3">Delivery</th>
+                      <th className="px-4 py-3">Amount</th>
+                      <th className="px-4 py-3">Item status</th>
+                      <th className="px-4 py-3">COD collection</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                          No orders match your search.
+                        </td>
+                      </tr>
+                    ) : filteredOrders.map((item) => {
+                      const transitions = SELLER_ORDER_TRANSITIONS[item.status] || [];
+                      return (
+                        <tr key={item.id} className="align-top hover:bg-[#fff8ef]">
+                          <td className="px-4 py-4">
+                            <p className="font-semibold text-slate-900">Order #{item.order_id}</p>
+                            <p className="mt-1 text-slate-700">{item.product_name} × {item.quantity}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-4 text-xs text-slate-500">{formatDate(item.order_created_at)}</td>
+                          <td className="whitespace-nowrap px-4 py-4 text-xs text-slate-500">{formatTime(item.order_created_at)}</td>
+                          <td className="max-w-[260px] px-4 py-4 text-xs leading-5 text-slate-600">
+                            <p>{item.ship_receiver_name || "—"} · {item.ship_phone || "—"}</p>
+                            <p className="mt-1">{item.ship_address || "—"}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-800">{money(item.line_total)}</td>
+                          <td className="px-4 py-4">
+                            <select
+                              aria-label={`Update status for ${item.product_name} in order ${item.order_id}`}
+                              title={item.status === "out_for_delivery"
+                                ? "Delivery staff must verify the customer PIN before confirming delivery."
+                                : undefined}
+                              value={item.status}
+                              disabled={orderActionId === item.id || transitions.length === 0}
+                              onChange={(event) => updateOrderItemStatus(item, event.target.value)}
+                              className="inline-flex h-9 max-w-full rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold capitalize text-slate-700 outline-none focus:border-[#FFA41C] disabled:cursor-not-allowed disabled:opacity-75"
+                            >
+                              <option value={item.status}>{sellerStatusLabel(item.status)}</option>
+                              {transitions.map((status) => (
+                                <option key={status} value={status}>{sellerStatusLabel(status)}</option>
+                              ))}
+                            </select>
+                            {Number(item.cod_failed_attempts) >= 3 && (
+                              <div className="mt-2"><StatusBadge value="cod_pin_attempts_exhausted" /></div>
+                            )}
+                          </td>
+                          <td className="min-w-[280px] px-4 py-4">
+                            {item.payment_method !== "cash_on_delivery" ? (
+                              <span className="text-xs text-slate-500">Not COD</span>
+                            ) : item.cod_driver_confirmed_at ? (
+                              <div className="space-y-1">
+                                <StatusBadge value={item.payment_status === "collected" ? "collected" : "handoff_confirmed"} />
+                                <p className="text-xs text-slate-500">Delivery PIN verified and cash reported collected {formatDateTime(item.cod_driver_confirmed_at)}{item.cod_driver_confirmed_by ? ` by ${item.cod_driver_confirmed_by}` : ""}.</p>
+                              </div>
+                            ) : item.status === "out_for_delivery" ? (
+                              <div className="space-y-1">
+                                {Number(item.cod_failed_attempts) >= 3 && (
+                                  <StatusBadge value="cod_pin_attempts_exhausted" />
+                                )}
+                                <p className="text-xs text-amber-700">Waiting for delivery staff to verify the customer PIN.</p>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-500">
+                                {item.payment_status === "collected" ? "COD confirmed" : "Available after delivery"}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </HorizontalTableScroll>
             </div>
           )}
         </div>
+      ) : section === "receipts" && !suspendedSeller ? (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-4">
+            <div>
+              <h2 className="text-2xl font-light text-[#131921]">COD receipts</h2>
+              <p className="mt-1 text-sm text-slate-500">Only items sold by your store are shown. Customer PINs are never visible here.</p>
+            </div>
+            <button type="button" onClick={loadReceipts} className="dashboard-action-button">Refresh receipts</button>
+          </div>
+          {receiptsLoading && receipts.length === 0 ? (
+            <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white" />
+          ) : receiptsError ? (
+            <div className="rounded-xl border border-red-200 bg-white p-6 text-sm text-red-700">{receiptsError}</div>
+          ) : receipts.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No order receipts yet.</div>
+          ) : (
+            <div className="space-y-3">
+              {receipts.map((receipt) => (
+                <article key={receipt.order_item_id} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-[#131921]">Order #{receipt.order_id} · {receipt.product_name}</p>
+                      <p className="mt-1 text-xs text-slate-500">{receipt.ship_receiver_name || "Customer"} · {receipt.ship_phone || "No phone"} · Placed {formatDateTime(receipt.order_created_at)}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-semibold text-[#131921]">{money(receipt.line_total)}</p>
+                      <StatusBadge value={receipt.payment_status} />
+                    </div>
+                  </div>
+                  <div className="mt-4 grid gap-2 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2">
+                    <p className="text-slate-600">Item status: <strong className="capitalize">{sellerStatusLabel(receipt.item_status)}</strong></p>
+                    <p className="text-slate-600">PIN issued: <strong>{formatDateTime(receipt.code_issued_at)}</strong></p>
+                    <p className="text-slate-600">Delivery PIN verified: <strong>{formatDateTime(receipt.driver_confirmed_at)}</strong></p>
+                    <p className="text-slate-600">Delivery staff ID: <strong>{receipt.driver_confirmed_by || "—"}</strong></p>
+                    <p className="text-slate-600">PIN expiry: <strong>{formatDateTime(receipt.code_expires_at)}</strong></p>
+                    <p className="text-slate-600">Failed PIN attempts: <strong>{receipt.failed_attempts ?? "—"}</strong></p>
+                  </div>
+                  {Number(receipt.failed_attempts) >= 3 && (
+                    <div className="mt-3"><StatusBadge value="cod_pin_attempts_exhausted" /></div>
+                  )}
+                  {receipt.handoff_history?.length > 0 && (
+                    <ol className="mt-3 space-y-1 border-t border-slate-100 pt-3">
+                      {receipt.handoff_history.map((event, index) => (
+                        <li key={`${event.status}-${event.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
+                          <span>{event.note}</span><time>{formatDateTime(event.created_at)}</time>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : section === "reports" ? (
+        <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+            <h2 className="text-sm font-semibold text-[#131921]">Reports</h2>
+            <button type="button" onClick={() => exportReportsCsv(reports)} disabled={!reports.length} className="inline-flex items-center gap-2 rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#131921] hover:bg-slate-50 disabled:opacity-50">
+              <Download size={14} /> Export CSV
+            </button>
+          </div>
+          {reportsLoading ? (
+            <div className="space-y-2 p-4">
+              <div className="h-9 animate-pulse rounded bg-slate-100" />
+              <div className="h-9 animate-pulse rounded bg-slate-100" />
+              <div className="h-9 animate-pulse rounded bg-slate-100" />
+            </div>
+          ) : reportsError ? (
+            <div className="p-8 text-center">
+              <p className="text-sm text-red-700">{reportsError}</p>
+              <button type="button" onClick={() => { setReportsLoading(true); setReportsRetry((value) => value + 1); }} className="mt-3 rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#131921] hover:bg-slate-50">Retry</button>
+            </div>
+          ) : reports.length === 0 ? (
+            <p className="p-8 text-center text-sm text-slate-500">No reports received.</p>
+          ) : (
+            <div>
+              <HorizontalTableScroll title="Recent reports">
+                <table className="w-full min-w-[700px] text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Time</th>
+                      <th className="px-4 py-2.5">Reporter</th>
+                      <th className="px-4 py-2.5">Order / product</th>
+                      <th className="px-4 py-2.5">Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reports.map((report) => (
+                      <tr
+                        key={report.id}
+                        tabIndex={0}
+                        onClick={async () => {
+                          setSelectedReportId(report.id);
+                          setReportDetailOpen(true);
+                          if (report.is_read) return;
+                          try {
+                            await api(`/api/seller/reports/${report.id}/read`, { method: "PATCH" });
+                            setReports((previous) => previous.map((item) => item.id === report.id ? { ...item, is_read: true } : item));
+                          } catch (error) {
+                            showToast(error.message || "Could not update report.", "error");
+                          }
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") event.currentTarget.click();
+                        }}
+                        className={`h-10 cursor-pointer hover:bg-[#fff8ef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FFA41C] ${selectedReportId === report.id ? "bg-[#fff1e0]" : ""}`}
+                      >
+                        <td className="whitespace-nowrap px-4 py-2 text-xs text-slate-500">{formatDate(report.created_at)}</td>
+                        <td className="whitespace-nowrap px-4 py-2 text-xs text-slate-500">{formatTime(report.created_at)}</td>
+                        <td className="px-4 py-2 text-slate-700">
+                          {report.source === "system" ? "BuyWise delivery monitor" : report.reporter_name || "Customer"}
+                          {!report.is_read && <span className="ml-2 inline-block h-2 w-2 rounded-full bg-[#FFA41C]" />}
+                        </td>
+                        <td className="px-4 py-2 text-slate-700">
+                          {report.target_type === "order" ? `Order #${report.target_id}` : report.product_name || report.target_type}
+                          {report.order_products && <p className="mt-1 text-xs text-slate-500">{report.order_products}</p>}
+                        </td>
+                        <td className="px-4 py-2 text-slate-600">{report.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </HorizontalTableScroll>
+              {reportDetailOpen && reports.length > 0 && (
+                <div
+                  className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                  onClick={() => setReportDetailOpen(false)}
+                >
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="seller-report-detail-title"
+                    className="seller-add-modal portal-dialog-panel w-full max-w-[600px] p-4 sm:p-5"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {(() => {
+                      const selectedReport = reports.find((report) => report.id === selectedReportId) || reports[0];
+                      return (
+                        <>
+                          <div className="relative border-b border-slate-200 pb-4 text-center">
+                            <span className="t-label">BuyWise</span>
+                            <h3 id="seller-report-detail-title" className="mt-3 break-words text-2xl font-light text-[#131921]">
+                              {selectedReport.title || selectedReport.reason || "Report details"}
+                            </h3>
+                            <div className="mt-2 flex justify-center gap-5 text-sm text-slate-500">
+                              <p><span className="font-medium text-slate-600">Date:</span> {formatDate(selectedReport.created_at)}</p>
+                              <p><span className="font-medium text-slate-600">Time:</span> {formatTime(selectedReport.created_at)}</p>
+                            </div>
+                            <div className="mt-2 flex justify-center">
+                              <StatusBadge value={selectedReport.status || "open"} />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setReportDetailOpen(false)}
+                              aria-label="Close report details"
+                              className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5"
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+                          <dl className="mt-5 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Reporter</dt>
+                              <dd className="mt-1 break-words text-[#131921]">{selectedReport.reporter_name || "Customer"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Email</dt>
+                              <dd className="mt-1 break-words text-[#131921]">{selectedReport.reporter_email || "Not provided"}</dd>
+                            </div>
+                            {selectedReport.product_name && (
+                              <div className="sm:col-span-2">
+                                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Product</dt>
+                                <dd className="mt-1 break-words text-[#131921]">{selectedReport.product_name}</dd>
+                              </div>
+                            )}
+                          </dl>
+                          {selectedReport.target_type === "order" && (
+                            <section className="mt-5 border-t border-slate-200 pt-4">
+                              <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Order context</h4>
+                              <p className="mt-2 text-sm text-[#131921]">
+                                Order #{selectedReport.target_id}
+                                {selectedReport.order_status ? ` · ${selectedReport.order_status.replace(/_/g, " ")}` : ""}
+                              </p>
+                              {selectedReport.order_products && (
+                                <p className="mt-1 text-sm text-slate-600">Your items: {selectedReport.order_products}</p>
+                              )}
+                            </section>
+                          )}
+                          <section className="mt-5 border-t border-slate-200 pt-4">
+                            <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Message</h4>
+                            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
+                              {selectedReport.description || "No additional message."}
+                            </p>
+                          </section>
+                          {selectedReport.resolution_note && (
+                            <section className="mt-5 border-t border-slate-200 pt-4">
+                              <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">BuyWise admin update</h4>
+                              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
+                                {selectedReport.resolution_note}
+                              </p>
+                            </section>
+                          )}
+                          <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setReportDetailOpen(false)}
+                              className="dashboard-action-button"
+                            >
+                              Close
+                            </button>
+                            {selectedReport.reporter_email ? (
+                              <a
+                                href={`mailto:${encodeURIComponent(selectedReport.reporter_email)}?subject=${encodeURIComponent(`BuyWise report ${selectedReport.id}`)}`}
+                                className="dashboard-action-button"
+                              >
+                                <Mail size={15} aria-hidden="true" />
+                                Email customer
+                              </a>
+                            ) : null}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       ) : (
       <div className="space-y-4">
           {/* Header Bar */}
@@ -521,29 +1145,39 @@ export default function SellerPortal() {
             </div>
             <button
               type="button"
-              onClick={() => {
-                resetForm();
-                setAddOpen(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900"
+              onClick={() => exportSellerProductsCsv(products)}
+              disabled={products.length === 0}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#131921] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Plus size={16} />
-              <span>Add Product</span>
+              <Download size={14} />
+              Download CSV
             </button>
           </div>
 
           {/* Search */}
-          <div className="w-full max-w-[420px] rounded-full border border-slate-200 bg-white p-2">
-            <div className="relative">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full max-w-[360px]">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search products by name or category..."
-                className="w-full rounded-full border-0 bg-transparent py-2 pl-9 pr-3 text-sm outline-none"
+                aria-label="Search seller products"
+                className="w-full rounded-full border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#FFA41C]"
               />
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                resetForm();
+                setAddOpen(true);
+              }}
+              className="dashboard-action-button"
+            >
+              <Plus size={16} />
+              <span>Add Product</span>
+            </button>
           </div>
 
           {/* Main Content: Table + Detail Panel */}
@@ -577,18 +1211,19 @@ export default function SellerPortal() {
               </p>
             </div>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-12">
-              <div className={`${selected ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-[28px] border border-slate-200 bg-white`}>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[900px] text-left text-base">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-sm font-semibold uppercase text-slate-500">
+            <div className="space-y-4">
+              <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                <HorizontalTableScroll title="Your products">
+                  <table className="w-full min-w-[900px] text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                       <tr>
-                        <th className="px-6 py-4">Product</th>
-                        <th className="px-6 py-4">Category</th>
-                        <th className="px-6 py-4">Status</th>
-                        <th className="px-6 py-4">3D Request</th>
-                        <th className="px-6 py-4">Date</th>
-                        <th className="px-6 py-4 text-right">Action</th>
+                        <th className="px-4 py-2">Product</th>
+                        <th className="px-4 py-2">Category</th>
+                        <th className="px-4 py-2">Status</th>
+                        <th className="px-4 py-2">3D Request</th>
+                        <th className="px-4 py-2">Date</th>
+                        <th className="px-4 py-2">Time</th>
+                        <th className="px-4 py-2 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -602,18 +1237,19 @@ export default function SellerPortal() {
                               : ""
                           }`}
                         >
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-4">
-                              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                                {product.image ? (
+                          <td className="px-4 py-2">
+                            <div className="flex items-center gap-3">
+                              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50">
+                                {product.image && !brokenImageUrls.has(product.image) ? (
                                   <img
                                     src={product.image}
                                     alt={product.name}
                                     className="h-full w-full object-cover"
+                                    onError={() => markImageBroken(product.image)}
                                   />
                                 ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-sm text-slate-400">
-                                    No img
+                                  <div className="flex h-full w-full items-center justify-center px-1 text-center text-[10px] text-slate-400">
+                                    No photo
                                   </div>
                                 )}
                               </div>
@@ -637,6 +1273,9 @@ export default function SellerPortal() {
                           <td className="px-6 py-4 text-sm text-slate-500">
                             {formatDate(product.created_at)}
                           </td>
+                          <td className="whitespace-nowrap px-6 py-4 text-sm text-slate-500">
+                            {formatTime(product.created_at)}
+                          </td>
                           <td className="px-6 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
@@ -652,86 +1291,140 @@ export default function SellerPortal() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </HorizontalTableScroll>
               </div>
-
-              {/* Detail Panel */}
               {selected && (
-                <aside className="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-5">
-                  <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div>
-                      <h3 className="font-bold text-slate-900">{selected.name}</h3>
-                      <p className="text-xs text-slate-500">{selected.category}</p>
+                <div
+                  className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                  onClick={() => {
+                    if (!requesting3dId) setSelected(null);
+                  }}
+                >
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="seller-product-detail-title"
+                    ref={productDetailDialogRef}
+                    className="seller-add-modal portal-dialog-panel w-full max-w-[560px] p-4 sm:p-5"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="relative text-center">
+                      <h2
+                        id="seller-product-detail-title"
+                        className="text-2xl font-light tracking-tight text-slate-900"
+                      >
+                        Product details
+                      </h2>
+                      <button
+                        type="button"
+                        disabled={requesting3dId === selected.id}
+                        onClick={() => setSelected(null)}
+                        aria-label="Close product details"
+                        className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5 disabled:opacity-50"
+                      >
+                        <X size={18} />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelected(null)}
-                      aria-label="Close detail panel"
-                      className="rounded p-1 text-slate-400 hover:bg-slate-100"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
 
-                  {Array.isArray(selected.images) && selected.images.length > 0 && (
-                    <div className="mt-4 grid grid-cols-3 gap-2">
-                      {selected.images.map((img, idx) => (
-                        <img
-                          key={idx}
-                          src={img}
-                          alt={`${selected.name} ${idx + 1}`}
-                          className="h-20 w-full rounded-lg border border-slate-200 object-cover"
-                        />
-                      ))}
+                    <div className="mt-4 text-center">
+                      <h3 className="text-lg font-medium text-slate-900">{selected.name}</h3>
+                      <p className="mt-1 text-sm text-slate-500">{selected.category || "Uncategorized"}</p>
                     </div>
-                  )}
 
-                  <div className="mt-4 space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Price</span>
-                      <span className="font-semibold text-slate-900">{money(selected.price)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Status</span>
-                      <StatusBadge value={selected.status} />
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">3D Model</span>
-                      {selected.request_3d_status ? (
-                        <StatusBadge value={selected.request_3d_status} />
-                      ) : (
-                        <span className="text-xs text-slate-400">Not requested</span>
+                    {selectedImages.length > 0 ? (
+                      <div className={`mt-5 ${selectedImages.length === 1 ? "flex justify-center" : "grid grid-cols-3 gap-2"}`}>
+                        {selectedImages.map((image, index) => (
+                          <div
+                            key={`${image}-${index}`}
+                            className={`flex items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white ${
+                              selectedImages.length === 1 ? "h-32 w-32 max-w-full" : "h-20 w-full"
+                            }`}
+                          >
+                            {image && !brokenImageUrls.has(image) ? (
+                              <img
+                                src={image}
+                                alt={`${selected.name} ${index + 1}`}
+                                className="h-full w-full object-contain p-1"
+                                onError={() => markImageBroken(image)}
+                              />
+                            ) : (
+                              <div className="flex flex-col items-center gap-1 text-slate-400">
+                                <Package size={18} aria-hidden="true" />
+                                <span className="text-xs">No photo</span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="mx-auto mt-5 flex h-32 w-32 max-w-full flex-col items-center justify-center gap-2 rounded-md border border-slate-200 bg-slate-50 text-center text-sm text-slate-400">
+                        <Package size={24} aria-hidden="true" />
+                        No product photo
+                      </div>
+                    )}
+
+                    <dl className="mt-5 space-y-3 border-t border-slate-200 pt-4 text-sm">
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-slate-500">Price</dt>
+                        <dd className="font-semibold text-slate-900">{money(selected.price)}</dd>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-slate-500">Status</dt>
+                        <dd><StatusBadge value={selected.status} /></dd>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-slate-500">3D Model</dt>
+                        <dd>
+                          {selected.request_3d_status ? (
+                            <StatusBadge value={selected.request_3d_status} />
+                          ) : (
+                            <span className="text-slate-500">Not requested</span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    {selected.short_description && (
+                      <div className="mt-4">
+                        <p className="text-xs font-semibold text-slate-700">Description</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">
+                          {selected.short_description}
+                        </p>
+                      </div>
+                    )}
+
+                    {selected.request_3d_admin_note && (
+                      <div className="mt-4 rounded-lg bg-white/70 p-3 text-sm text-slate-700">
+                        <p className="text-xs font-semibold">3D request note</p>
+                        <p className="mt-1">{selected.request_3d_admin_note}</p>
+                      </div>
+                    )}
+
+                    <div className="mt-6 flex flex-col-reverse gap-3 pt-3 sm:flex-row sm:justify-center">
+                      <button
+                        type="button"
+                        disabled={requesting3dId === selected.id}
+                        onClick={() => setSelected(null)}
+                        className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-60 sm:flex-1"
+                      >
+                        Close
+                      </button>
+                      {!selected.request_3d_status && (
+                        <button
+                          type="button"
+                          disabled={requesting3dId === selected.id}
+                          onClick={() => handleRequest3d(selected.id)}
+                          className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-60 sm:flex-1"
+                        >
+                          {requesting3dId === selected.id && (
+                            <Loader2 size={14} className="mr-2 inline animate-spin" />
+                          )}
+                          {requesting3dId === selected.id ? "Requesting..." : "Request a 3D Model"}
+                        </button>
                       )}
                     </div>
                   </div>
-
-                  {selected.short_description && (
-                    <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
-                      {selected.short_description}
-                    </p>
-                  )}
-
-                  {selected.request_3d_admin_note && (
-                    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                      <p className="font-semibold">Admin 3D Note</p>
-                      <p className="mt-0.5">{selected.request_3d_admin_note}</p>
-                    </div>
-                  )}
-
-                  {!selected.request_3d_status && (
-                    <button
-                      type="button"
-                      disabled={requesting3dId === selected.id}
-                      onClick={() => handleRequest3d(selected.id)}
-                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                    >
-                      <Box size={14} />
-                      <span>
-                        {requesting3dId === selected.id ? "Requesting..." : "Request a 3D Model"}
-                      </span>
-                    </button>
-                  )}
-                </aside>
+                </div>
               )}
             </div>
           )}
@@ -741,15 +1434,18 @@ export default function SellerPortal() {
       {/* Add Product Modal (same page) */}
       {addOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6"
+          className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
           onClick={() => setAddOpen(false)}
         >
           <div
-            className="seller-add-modal max-h-[92vh] w-full max-w-[620px] overflow-y-auto rounded-[36px] bg-[#f7f5ee] px-5 py-7 shadow-2xl sm:px-10 sm:py-9"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="seller-add-product-title"
+            className="seller-add-modal portal-dialog-panel portal-dialog-panel--form w-full max-w-[560px] p-4 sm:p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative text-center">
-              <h2 className="text-[clamp(1.75rem,4vw,2.25rem)] font-light tracking-tight text-slate-900">Add Product</h2>
+              <h2 id="seller-add-product-title" className="text-2xl font-light tracking-tight text-slate-900">Add Product</h2>
               <button
                 type="button"
                 onClick={() => setAddOpen(false)}
@@ -760,7 +1456,7 @@ export default function SellerPortal() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateProduct} className="mt-7 space-y-5">
+            <form onSubmit={handleCreateProduct} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Product name</label>
                 <input
@@ -969,22 +1665,45 @@ export default function SellerPortal() {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setDeleteTarget(null)}
+          className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+          onClick={() => {
+            if (!deleting) setDeleteTarget(null);
+          }}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="seller-remove-product-title"
+            className="seller-add-modal portal-dialog-panel w-full max-w-[440px] p-5"
+            onClick={(event) => event.stopPropagation()}
           >
-            <h3 className="text-base font-bold text-slate-900">Remove product?</h3>
-            <p className="mt-2 text-sm text-slate-600">
-              Are you sure you want to remove <strong>{deleteTarget.name}</strong>? Products with existing orders are safely archived.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="relative text-center">
+              <h3
+                id="seller-remove-product-title"
+                className="text-xl font-light tracking-tight text-slate-900"
+              >
+                Remove product?
+              </h3>
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                aria-label="Close remove product dialog"
+                className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5 disabled:opacity-50"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mt-5 text-center text-sm text-slate-700">
+              Remove <span className="font-semibold">{deleteTarget.name}</span> from your listings?
+              Existing order history will be preserved.
+            </p>
+            <div className="mt-6 flex flex-col-reverse gap-3 pt-3 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-60 sm:flex-1"
               >
                 Cancel
               </button>
@@ -992,49 +1711,12 @@ export default function SellerPortal() {
                 type="button"
                 disabled={deleting}
                 onClick={handleDeleteProduct}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-60 sm:flex-1"
               >
+                {deleting && <Loader2 size={14} className="mr-2 inline animate-spin" />}
                 {deleting ? "Removing..." : "Remove"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
-      {publishSuccessOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-sm rounded-[36px] bg-[#f7f5ee] p-8 text-center shadow-2xl"
-          >
-            <h3 className="text-2xl font-light text-slate-900">Your item is being added</h3>
-            <p className="mt-3 text-sm text-slate-600">Please refresh or check later.</p>
-            <button
-              type="button"
-              onClick={() => setPublishSuccessOpen(false)}
-              className="mt-6 rounded-full border border-slate-900 px-6 py-2 text-xs font-semibold uppercase tracking-[0.2em]"
-            >
-              OK
-            </button>
-          </div>
-        </div>
-      )}
-      {removeSuccessOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-sm rounded-[36px] bg-[#f7f5ee] p-8 text-center shadow-2xl"
-          >
-            <h3 className="text-2xl font-light text-slate-900">Your product is being removed</h3>
-            <p className="mt-3 text-sm text-slate-600">Please refresh.</p>
-            <button
-              type="button"
-              onClick={() => setRemoveSuccessOpen(false)}
-              className="mt-6 rounded-full border border-slate-900 px-6 py-2 text-xs font-semibold uppercase tracking-[0.2em]"
-            >
-              OK
-            </button>
           </div>
         </div>
       )}

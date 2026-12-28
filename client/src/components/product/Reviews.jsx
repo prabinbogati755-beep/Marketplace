@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useAuth } from "../../hooks/useAuth";
+import ProductReportModal from "./ProductReportModal";
 
 function Reviews({ product }) {
   const { t } = useLanguage();
-  const { token, requireAuth } = useAuth();
+  const { token, user, requireAuth } = useAuth();
   const [rating, setRating] = useState(5);
   const [text, setText] = useState("");
   const [message, setMessage] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
 
   async function submitReview(event) {
     event.preventDefault();
@@ -25,26 +27,6 @@ function Reviews({ product }) {
       if (!response.ok) throw new Error(data.message || "Could not submit review.");
       setMessage("Review submitted.");
       setText("");
-    } catch (err) {
-      setMessage(err.message);
-    }
-  }
-
-  async function reportProduct() {
-    const reason = window.prompt("Why are you reporting this product?");
-    if (!reason) return;
-    try {
-      const response = await fetch("/api/reports", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ target_type: "product", target_id: product.id, reason }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || "Could not submit report.");
-      setMessage("Report submitted.");
     } catch (err) {
       setMessage(err.message);
     }
@@ -113,9 +95,15 @@ function Reviews({ product }) {
             <button type="submit" className="btn">
               Submit review
             </button>
-            <button type="button" onClick={reportProduct} className="btn-outline">
-              Report product
-            </button>
+            {user?.role === "customer" && (
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="btn-outline"
+              >
+                Report product
+              </button>
+            )}
           </div>
         </form>
       ) : (
@@ -126,6 +114,14 @@ function Reviews({ product }) {
         >
           Sign in to review or report
         </button>
+      )}
+      {reportOpen && (
+        <ProductReportModal
+          product={product}
+          token={token}
+          email={user?.email}
+          onClose={() => setReportOpen(false)}
+        />
       )}
     </section>
   );

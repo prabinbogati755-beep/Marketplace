@@ -61,6 +61,21 @@ function formatAddress(result) {
   );
 }
 
+function getAddressParts(result) {
+  const address = result?.address || {};
+  return {
+    city:
+      address.city ||
+      address.town ||
+      address.municipality ||
+      address.village ||
+      address.county ||
+      "",
+    state: address.state || address.region || address.province || "",
+    postal_code: address.postcode || "",
+  };
+}
+
 function MapController({ position, onPick }) {
   const map = useMap();
 
@@ -106,7 +121,15 @@ export default function LocationModal({ open, initialLocation, onCancel, onConfi
 
   async function pickPoint(lat, lng) {
     setSearchError("");
-    setDraft((prev) => ({ ...prev, lat, lng }));
+    setDraft({
+      lat,
+      lng,
+      address: "",
+      landmark: "",
+      city: "",
+      state: "",
+      postal_code: "",
+    });
     try {
       const response = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=${lat}&lon=${lng}`
@@ -115,7 +138,13 @@ export default function LocationModal({ open, initialLocation, onCancel, onConfi
       const data = await response.json();
       const address = formatAddress(data);
       if (address) {
-        setDraft({ lat, lng, address, landmark: data.name || "" });
+        setDraft({
+          lat,
+          lng,
+          address,
+          landmark: data.name || "",
+          ...getAddressParts(data),
+        });
       }
     } catch {
       // keep coordinates
@@ -146,6 +175,7 @@ export default function LocationModal({ open, initialLocation, onCancel, onConfi
         landmark: result.name || "",
         lat: Number(result.lat),
         lng: Number(result.lon),
+        ...getAddressParts(result),
       });
     } catch {
       setSearchError("searchFailed");
@@ -160,6 +190,9 @@ export default function LocationModal({ open, initialLocation, onCancel, onConfi
       lng: draft.lng,
       address: draft.address || `${draft.lat.toFixed(4)}, ${draft.lng.toFixed(4)}`,
       landmark: draft.landmark || "",
+      city: draft.city || "",
+      state: draft.state || "",
+      postal_code: draft.postal_code || "",
       confirmed: true,
     };
     saveLocation(finalLoc);

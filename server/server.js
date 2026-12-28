@@ -3,6 +3,7 @@ const cors = require("cors");
 const dotenv = require("dotenv");
 const path = require("path");
 const pool = require("./config/db");
+const { startDeliveryOverdueMonitor } = require("./jobs/deliveryOverdueMonitor");
 
 dotenv.config();
 
@@ -63,6 +64,7 @@ app.use("/api/payments", require("./routes/paymentRoutes"));
 app.use("/api/uploads", require("./routes/uploadRoutes"));
 app.use("/api/seller", require("./routes/sellerRoutes"));
 app.use("/api/admin", require("./routes/adminRoutes"));
+app.use("/api/delivery", require("./routes/deliveryRoutes"));
 
 // ============================
 // 3D Product Mesh Hotspots
@@ -71,7 +73,7 @@ app.get("/api/mesh-info/:productId/:meshName", async (req, res) => {
   try {
     const { productId, meshName } = req.params;
     const result = await pool.query(
-      `SELECT title, description, subtitle, features, icon, image, learn_more_url
+      `SELECT title, description, subtitle, features, image, learn_more_url
        FROM product_mesh_info
        WHERE product_id = $1 AND mesh_name = $2;`,
       [productId, meshName]
@@ -92,4 +94,5 @@ app.get("/api/mesh-info/:productId/:meshName", async (req, res) => {
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
+  startDeliveryOverdueMonitor();
 });

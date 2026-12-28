@@ -1,5 +1,6 @@
-import { useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { X } from "lucide-react";
 
 import MainLayout from "./components/layout/MainLayout";
 import { useAuth } from "./hooks/useAuth";
@@ -19,12 +20,23 @@ import AuthModal from "./components/AuthModal";
 import ProfileModal from "./components/ProfileModal";
 import SetPasswordPage from "./pages/SetPasswordPage";
 import { useCustomerActionBlocker } from "./hooks/useCustomerActionBlocker";
+import { useToast } from "./hooks/useToast";
 
 function getRoleLandingPath(user) {
   if (!user) return "/home";
   if (user.role === "admin") return "/admin/dashboard";
   if (user.role === "seller") return "/seller/products";
   return "/home";
+}
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  return null;
 }
 
 function AuthRoute() {
@@ -102,12 +114,126 @@ function AccountRedirect() {
   return null;
 }
 
+function AccountStatusWarning() {
+  const { user, logout } = useAuth();
+  const showToast = useToast();
+  const [dismissedKey, setDismissedKey] = useState("");
+  const statusKey = `${user?.id || ""}:${user?.status_reason || ""}`;
+
+  if (user?.status !== "suspended" || dismissedKey === statusKey) return null;
+
+  return (
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 p-3 sm:p-6">
+      <section
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="account-status-title"
+        className="seller-add-modal relative max-h-[92vh] w-full max-w-[620px] overflow-y-auto rounded-[36px] bg-[#f7f5ee] px-5 py-7 shadow-2xl sm:px-10 sm:py-9"
+      >
+        <div className="relative text-center">
+          <h2 id="account-status-title" className="text-[clamp(1.75rem,4vw,2.25rem)] font-light tracking-tight text-slate-900">
+            Account suspended
+          </h2>
+          <button
+            type="button"
+            onClick={() => setDismissedKey(statusKey)}
+            aria-label="Close account warning"
+            className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <p className="mt-5 text-sm leading-6 text-slate-700">
+          This account has been suspended and marketplace actions are unavailable.
+        </p>
+        {user.status_reason && (
+          <div className="mt-4 border-t border-slate-300 pt-3 text-sm text-slate-700">
+            <span className="font-semibold">Reason: </span>{user.status_reason}
+          </div>
+        )}
+        <p className="mt-4 text-sm text-slate-600">
+          Contact <a className="font-medium text-[#232F3E] underline" href="mailto:admins@gmail.com">admins@gmail.com</a> for help.
+        </p>
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-center">
+          <button
+            type="button"
+            onClick={() => setDismissedKey(statusKey)}
+            className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 sm:flex-1"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              showToast("You have been logged out.", "success");
+            }}
+            className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 sm:flex-1"
+          >
+            Log out
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function NotificationWatcher() {
+  const { token } = useAuth();
+  const showToast = useToast();
+  const seenIds = useRef(new Set());
+
+  useEffect(() => {
+    seenIds.current.clear();
+    if (!token) return undefined;
+    let active = true;
+    let initialized = false;
+
+    async function checkNotifications() {
+      try {
+        const response = await fetch("/api/notifications", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json().catch(() => []);
+        if (!response.ok) throw new Error(data.message || "Could not load notifications.");
+        if (!active || !Array.isArray(data)) return;
+        if (!initialized) {
+          data.forEach((item) => seenIds.current.add(item.id));
+          initialized = true;
+          return;
+        }
+        data.forEach((item) => {
+          if (seenIds.current.has(item.id)) return;
+          seenIds.current.add(item.id);
+          if (!item.is_read) showToast(item.title || item.message, "info");
+        });
+      } catch (error) {
+        if (active) console.error("Notification refresh failed:", error);
+      }
+    }
+
+    checkNotifications();
+    const interval = window.setInterval(checkNotifications, 15_000);
+    window.addEventListener("focus", checkNotifications);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", checkNotifications);
+    };
+  }, [showToast, token]);
+
+  return null;
+}
+
 function App() {
   const { profileOpen } = useAuth();
 
   return (
     <BrowserRouter>
       <>
+        <ScrollToTop />
+        <NotificationWatcher />
+        <AccountStatusWarning />
         <Routes>
         {/* Landing Page */}
         <Route path="/" element={<Landing />} />

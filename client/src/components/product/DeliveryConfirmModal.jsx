@@ -32,15 +32,25 @@ export default function DeliveryConfirmModal({
   // Pre-fill name and phone from the customer's default saved address
   useEffect(() => {
     let active = true;
-    fetch(API, { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((rows) => {
+    async function loadSavedContact() {
+      try {
+        const response = await fetch(API, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json().catch(() => []);
+        if (!response.ok) {
+          throw new Error(data.message || "Could not load your saved addresses.");
+        }
+        const rows = Array.isArray(data) ? data : [];
         if (!active || rows.length === 0) return;
-        const saved = rows.find((a) => a.is_default) || rows[0];
+        const saved = rows.find((address) => address.is_default) || rows[0];
         setReceiverName(saved.receiver_name);
         setPhone(saved.phone);
-      })
-      .catch(() => {});
+      } catch (err) {
+        if (active) setError(err.message || "Could not load your saved addresses.");
+      }
+    }
+    loadSavedContact();
     return () => {
       active = false;
     };
@@ -74,13 +84,22 @@ export default function DeliveryConfirmModal({
         phone: cleanPhone,
         address: location.address,
         landmark: location.landmark,
+        city: location.city,
+        state: location.state,
+        postal_code: location.postal_code,
         latitude: location.lat,
         longitude: location.lng,
       };
 
       // If this exact address is already saved, reuse it (no duplicates)
       const listRes = await fetch(API, { headers });
-      const rows = listRes.ok ? await listRes.json() : [];
+      const savedAddresses = await listRes.json().catch(() => []);
+      if (!listRes.ok) {
+        throw new Error(
+          savedAddresses.message || "Could not load your saved addresses."
+        );
+      }
+      const rows = Array.isArray(savedAddresses) ? savedAddresses : [];
       const existing = rows.find(
         (a) =>
           a.address === body.address &&
@@ -91,21 +110,29 @@ export default function DeliveryConfirmModal({
       );
 
       if (existing) {
-        onDone(existing);
+        const response = await fetch(`${API}/${existing.id}/default`, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const selected = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(selected.message || "Could not select this delivery address.");
+        }
+        await onDone(selected);
         return;
       }
 
       const res = await fetch(API, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, is_default: true }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || t("couldNotSaveAddress"));
 
-      onDone(data);
+      await onDone(data);
     } catch (err) {
-      setError(err.message);
+      setError(t(err.message));
     } finally {
       setSaving(false);
     }
@@ -114,36 +141,40 @@ export default function DeliveryConfirmModal({
   return (
     <div
       className="fixed inset-0 z-[10000] flex items-center justify-center overflow-y-auto bg-black/55 p-4"
+      role="presentation"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-slate-900 shadow-2xl"
+        className="pdp-modal delivery-confirm-modal relative w-full max-w-md"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delivery-confirm-title"
       >
         <button
           type="button"
           onClick={onClose}
           aria-label={t("close")}
-          className="absolute right-4 top-4 text-slate-500 hover:text-slate-900"
+          className="absolute right-5 top-5 grid h-9 w-9 place-items-center rounded-full border border-line text-muted hover:text-ink"
         >
           <X size={20} />
         </button>
 
         <div>
-          <h2 className="text-lg font-semibold">{t("checkDelivery")}</h2>
-          <p className="text-sm text-slate-500">{t("checkDeliverySub")}</p>
+          <h2 id="delivery-confirm-title" className="t-h3">{t("checkDelivery")}</h2>
+          <p className="t-small mt-2">{t("checkDeliverySub")}</p>
         </div>
 
         {/* The location being delivered to */}
-        <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
-          <MapPin size={22} className="mt-0.5 shrink-0 text-slate-500" />
+        <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface px-4 py-4">
+          <MapPin size={20} className="mt-0.5 shrink-0 text-muted" />
           <div className="min-w-0 flex-1">
-            <p className="break-words text-sm font-semibold">
+            <p className="t-product break-words">
               {location.address}
             </p>
             {location.landmark && (
-              <p className="break-words text-xs text-slate-500">
+              <p className="t-small mt-1 break-words">
                 {t("landmark")}: {location.landmark}
               </p>
             )}
@@ -151,24 +182,24 @@ export default function DeliveryConfirmModal({
           <button
             type="button"
             onClick={onChangeLocation}
-            className="shrink-0 text-xs font-semibold text-blue-700 hover:underline"
+            className="t-small shrink-0 underline"
           >
             {t("change")}
           </button>
         </div>
 
-        <label className="block text-sm font-medium">
+        <label className="t-small block">
           {t("receiverName")}
           <input
             type="text"
             value={receiverName}
             onChange={(e) => setReceiverName(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+            className="mt-1 w-full border-0 border-b border-line bg-transparent px-1 py-3 text-ink outline-none focus:border-ink"
           />
         </label>
 
-        <label className="block text-sm font-medium">
+        <label className="t-small block">
           {t("phoneNumber")}
           <input
             type="tel"
@@ -176,12 +207,12 @@ export default function DeliveryConfirmModal({
             onChange={(e) => setPhone(e.target.value)}
             placeholder="98XXXXXXXX"
             required
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+            className="mt-1 w-full border-0 border-b border-line bg-transparent px-1 py-3 text-ink outline-none focus:border-ink"
           />
         </label>
 
         <div>
-          <p className="text-sm font-medium">{t("saveAs")}</p>
+          <p className="t-small">{t("saveAs")}</p>
           <div className="mt-1 flex gap-2">
             {LABELS.map((item) => (
               <button
@@ -189,10 +220,10 @@ export default function DeliveryConfirmModal({
                 type="button"
                 onClick={() => setLabel(item.value)}
                 aria-pressed={label === item.value}
-                className={`rounded-full border px-4 py-1 text-xs font-medium ${
+                className={`chip btn-sm ${
                   label === item.value
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-slate-300 text-slate-700 hover:bg-slate-50"
+                    ? "is-active"
+                    : ""
                 }`}
               >
                 {t(item.key)}
@@ -208,31 +239,31 @@ export default function DeliveryConfirmModal({
               maxLength={30}
               placeholder={t("customLabelPlaceholder")}
               aria-label={t("customLabelAria")}
-              className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600"
+              className="mt-2 w-full border-0 border-b border-line bg-transparent px-1 py-3 text-ink outline-none focus:border-ink"
             />
           )}
         </div>
 
         {error && (
-          <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-600">
+          <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
             {t(error)}
           </p>
         )}
 
-        <div className="flex gap-2 pt-1">
+        <div className="flex flex-col-reverse gap-3 pt-1 sm:flex-row">
           <button
             type="button"
             onClick={onChangeLocation}
-            className="h-10 flex-1 rounded-full border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="btn-outline w-full sm:flex-1"
           >
             {t("changeLocation")}
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="h-10 flex-1 rounded-full border border-[#E89100] bg-[#FFA41C] text-sm font-semibold text-slate-900 hover:bg-[#F89912] disabled:opacity-60"
+            className="btn w-full sm:flex-1"
           >
-            {saving ? t("saving") : t("confirmContinue")}
+            {saving ? t("saving") : t("proceedToCart")}
           </button>
         </div>
       </form>

@@ -9,6 +9,8 @@ import { useWishlist } from "../../hooks/useWishlist";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useCustomerActionBlocker } from "../../hooks/useCustomerActionBlocker";
 import DeliveryConfirmModal from "./DeliveryConfirmModal";
+import ProductReportModal from "./ProductReportModal";
+import ProductTrustBadge from "../common/ProductTrustBadge";
 
 const MAX_QUANTITY = 1000;
 
@@ -17,14 +19,10 @@ function ProductInfo({ product, location }) {
   const [showDelivery, setShowDelivery] = useState(false);
   const [addingToCart, setAddingToCart] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState("");
-  const [reportMessage, setReportMessage] = useState("");
-  const [reportSending, setReportSending] = useState(false);
-  const [reportSent, setReportSent] = useState(false);
 
   const { requireAuth, token, user } = useAuth();
   const navigate = useNavigate();
-  const { refresh: refreshCart, addItem } = useCart();
+  const { addItem } = useCart();
   const toast = useToast();
   const { has: inWishlist, toggle: toggleWishlist } = useWishlist();
   const { t } = useLanguage();
@@ -104,71 +102,26 @@ function ProductInfo({ product, location }) {
     }, t("loginToBuy"));
   }
 
-  async function placeOrder(address) {
+  async function proceedToCart() {
     try {
-      const response = await fetch("/api/orders", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          address_id: address.id,
-          items: [{ product_id: product.id, quantity }],
-        }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.message || t("couldNotPlaceOrder"));
-      }
+      await addItem(product.id, quantity);
       setShowDelivery(false);
-      await refreshCart();
-      toast(t("orderAdded", { id: data.id }), "success", {
-        actionLabel: t("viewCart"),
-        onAction: () => navigate("/cart"),
-      });
+      toast(`${t("addToCart")}: ${product.name}`, "success");
+      navigate("/cart");
     } catch (error) {
-      toast(t(error.message), "error");
+      toast(error.message || "Could not add this product to your cart.", "error");
     }
   }
 
   const brandCat = [product.brand, product.category].filter(Boolean).join(" · ");
 
-  async function sendProductReport() {
-    if (!user || user.role !== "customer") return;
-    if (reportSending || reportSent) return;
-    if (!reportReason.trim() || !reportMessage.trim()) {
-      toast("Please choose a reason and add a message.", "error");
-      return;
-    }
-    setReportSending(true);
-    try {
-      const res = await fetch("/api/reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          target_type: "product",
-          target_id: product.id,
-          reason: reportReason,
-          description: reportMessage,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || "Could not send report.");
-      setReportSent(true);
-      setReportOpen(false);
-      toast("Report sent.", "success");
-    } catch (error) {
-      toast(error.message || "Could not send report.", "error");
-    } finally {
-      setReportSending(false);
-    }
-  }
-
   return (
     <div className="pdp-info">
       <div>
-        {brandCat && <p className="t-label text-muted">{brandCat}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          {brandCat && <p className="t-label text-muted">{brandCat}</p>}
+          <ProductTrustBadge product={product} />
+        </div>
         <h1 className="t-display mt-4">{product.name}</h1>
       </div>
 
@@ -288,32 +241,17 @@ function ProductInfo({ product, location }) {
               .getElementById("bw-location")
               ?.scrollIntoView({ behavior: "smooth", block: "center" });
           }}
-          onDone={placeOrder}
+          onDone={proceedToCart}
         />
       )}
 
       {reportOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" onClick={() => setReportOpen(false)}>
-          <div className="w-full max-w-md rounded-[36px] bg-[#f7f5ee] p-8" onClick={(event) => event.stopPropagation()}>
-            <h2 className="text-center text-2xl font-light">Report a problem</h2>
-            <label className="mt-6 block t-small">Reason
-              <select value={reportReason} onChange={(event) => setReportReason(event.target.value)} className="mt-2 w-full border-0 border-b border-slate-400 bg-transparent py-3">
-                <option value="">Choose a reason</option>
-                <option>Wrong item received</option>
-                <option>Damaged item</option>
-                <option>Misleading product information</option>
-                <option>Counterfeit or prohibited item</option>
-              </select>
-            </label>
-            <label className="mt-5 block t-small">Message
-              <textarea value={reportMessage} onChange={(event) => setReportMessage(event.target.value)} rows={4} className="mt-2 w-full border-0 border-b border-slate-400 bg-transparent" />
-            </label>
-            <div className="mt-6 flex gap-3">
-              <button type="button" onClick={() => setReportOpen(false)} className="btn-outline flex-1">Cancel</button>
-              <button type="button" disabled={reportSending || reportSent} onClick={sendProductReport} className="btn-outline flex-1">{reportSent ? "Sent" : reportSending ? "Sending..." : "Send report"}</button>
-            </div>
-          </div>
-        </div>
+        <ProductReportModal
+          product={product}
+          token={token}
+          email={user?.email}
+          onClose={() => setReportOpen(false)}
+        />
       )}
     </div>
   );

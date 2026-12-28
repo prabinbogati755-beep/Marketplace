@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const { logActivity } = require("../utils/logger");
 
 async function getSettings() {
   const { rows } = await pool.query(
@@ -6,7 +7,7 @@ async function getSettings() {
   );
   const map = Object.fromEntries(rows.map((r) => [r.key, Number(r.value)]));
   return {
-    deliveryCharge: Number.isFinite(map.delivery_charge) ? map.delivery_charge : 100,
+    deliveryCharge: Number.isFinite(map.delivery_charge) ? map.delivery_charge : 0,
     freeThreshold: Number.isFinite(map.free_delivery_threshold) ? map.free_delivery_threshold : 2000,
   };
 }
@@ -123,6 +124,14 @@ exports.addItem = async (req, res) => {
        DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity, updated_at = NOW();`,
       [req.userId, productId, quantity]
     );
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "cart_item_added",
+      entityType: "product",
+      entityId: productId,
+      details: { quantity },
+    });
 
     res.status(201).json(await buildCartResponse(req.userId));
   } catch (err) {
@@ -142,7 +151,19 @@ exports.updateItem = async (req, res) => {
 
   try {
     if (quantity === 0) {
-      await pool.query("DELETE FROM cart_items WHERE user_id = $1 AND product_id = $2;", [req.userId, productId]);
+      const deleted = await pool.query(
+        "DELETE FROM cart_items WHERE user_id = $1 AND product_id = $2;",
+        [req.userId, productId]
+      );
+      if (deleted.rowCount > 0) {
+        await logActivity(pool, {
+          actorId: req.userId,
+          actorRole: req.userRole || "customer",
+          action: "cart_item_removed",
+          entityType: "product",
+          entityId: productId,
+        });
+      }
       return res.json(await buildCartResponse(req.userId));
     }
 
@@ -169,6 +190,14 @@ exports.updateItem = async (req, res) => {
       return res.status(404).json({ message: "Item not in cart." });
     }
 
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole || "customer",
+      action: "cart_quantity_updated",
+      entityType: "product",
+      entityId: productId,
+      details: { quantity },
+    });
     res.json(await buildCartResponse(req.userId));
   } catch (err) {
     console.error("Update cart item error:", err);
@@ -184,7 +213,19 @@ exports.removeItem = async (req, res) => {
   }
 
   try {
-    await pool.query("DELETE FROM cart_items WHERE user_id = $1 AND product_id = $2;", [req.userId, productId]);
+    const deleted = await pool.query(
+      "DELETE FROM cart_items WHERE user_id = $1 AND product_id = $2;",
+      [req.userId, productId]
+    );
+    if (deleted.rowCount > 0) {
+      await logActivity(pool, {
+        actorId: req.userId,
+        actorRole: req.userRole || "customer",
+        action: "cart_item_removed",
+        entityType: "product",
+        entityId: productId,
+      });
+    }
     res.json(await buildCartResponse(req.userId));
   } catch (err) {
     console.error("Remove cart item error:", err);
@@ -195,7 +236,19 @@ exports.removeItem = async (req, res) => {
 // DELETE /api/cart
 exports.clearCart = async (req, res) => {
   try {
-    await pool.query("DELETE FROM cart_items WHERE user_id = $1;", [req.userId]);
+    const deleted = await pool.query(
+      "DELETE FROM cart_items WHERE user_id = $1 RETURNING product_id;",
+      [req.userId]
+    );
+    if (deleted.rowCount > 0) {
+      await logActivity(pool, {
+        actorId: req.userId,
+        actorRole: req.userRole || "customer",
+        action: "cart_cleared",
+        entityType: "cart",
+        details: { itemsRemoved: deleted.rowCount },
+      });
+    }
     res.json(await buildCartResponse(req.userId));
   } catch (err) {
     console.error("Clear cart error:", err);

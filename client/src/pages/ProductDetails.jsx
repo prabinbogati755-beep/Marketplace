@@ -134,6 +134,7 @@ function ProductDetails() {
               images={product.images}
               productId={product.id}
               model3d={product.model_3d}
+              hotspots={product.model_hotspots}
               imageFolder={product.image_folder}
               categoryId={product.category_id}
             />

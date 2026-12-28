@@ -1,18 +1,29 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Box,
+  FileText,
   Download,
+  ChevronDown,
   LayoutDashboard,
   Loader2,
   Package,
   Search,
   ShoppingCart,
+  Store,
   Upload,
+  UserRound,
   Users,
   X,
+  Mail,
+  Plus,
+  Eye,
+  EyeOff,
+  RefreshCw,
 } from "lucide-react";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
+import HorizontalTableScroll from "../components/common/HorizontalTableScroll";
+import HotspotEditor from "../components/3D/HotspotEditor";
+import ModelViewer from "../components/3D/ModelViewer";
 import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
 
@@ -20,9 +31,35 @@ const NAV_ITEMS = [
   { id: "overview", label: "Dashboard", icon: LayoutDashboard },
   { id: "users", label: "Users", icon: Users },
   { id: "products", label: "Products", icon: Package },
-  { id: "requests3d", label: "3D Requests", icon: Box },
   { id: "orders", label: "Orders", icon: ShoppingCart },
+  { id: "receipts", label: "Receipts", icon: FileText },
+  { id: "reports", label: "Reports", icon: FileText },
 ];
+
+const ORDER_STATUS_OPTIONS = [
+  { value: "pending", label: "Pending" },
+  { value: "placed", label: "Placed" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "processing", label: "Processing" },
+  { value: "packed", label: "Packed" },
+  { value: "shipped", label: "Shipped" },
+  { value: "out_for_delivery", label: "Out for delivery" },
+  { value: "delivered", label: "Delivered" },
+  { value: "cancelled", label: "Cancelled" },
+  { value: "returned", label: "Returned" },
+  { value: "refunded", label: "Refunded" },
+];
+
+const EMPTY_ADMIN_ACCOUNT_FORM = {
+  name: "",
+  username: "",
+  email: "",
+  phone: "",
+  password: "",
+  confirmPassword: "",
+  store_name: "",
+  business_address: "",
+};
 
 const money = (value) =>
   `Rs. ${Number(value || 0).toLocaleString("en-US", {
@@ -36,23 +73,166 @@ function formatDate(value) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function formatTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+function getStatusToneClass(value) {
+  const status = String(value || "").toLowerCase();
+  if (["approved", "active", "ready", "confirmed", "delivered", "paid", "collected", "refunded"].includes(status)) {
+    return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  }
+  if (status === "verified") {
+    return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  }
+  if (status === "fake") {
+    return "border-amber-200 bg-amber-50 text-amber-800";
+  }
+  if ([
+    "pending",
+    "payment_reported",
+    "requested",
+    "in_review",
+    "in_progress",
+    "verification_in_progress",
+    "placed",
+    "returned",
+    "processing",
+    "shipped",
+    "out_for_delivery",
+    "correction_requested",
+  ].includes(status)) {
+    return "border-amber-200 bg-amber-50 text-amber-700";
+  }
+  if ([
+    "rejected",
+    "suspended",
+    "declined",
+    "cancelled",
+    "failed",
+    "cod_pin_attempts_exhausted",
+  ].includes(status)) {
+    return "border-red-200 bg-red-50 text-red-700";
+  }
+  return "border-slate-200 bg-slate-100 text-slate-700";
+}
+
 function StatusBadge({ value, className = "" }) {
   const status = String(value || "").toLowerCase();
-  const label = status ? status.replace(/_/g, " ") : "Unknown";
-  const classes =
-    status === "approved" || status === "active" || status === "ready" || status === "delivered" || status === "paid"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-      : status === "pending" || status === "requested" || status === "in_review" || status === "in_progress" || status === "placed" || status === "processing"
-        ? "border-amber-200 bg-amber-50 text-amber-700"
-        : status === "rejected" || status === "suspended" || status === "declined" || status === "cancelled" || status === "failed"
-          ? "border-red-200 bg-red-50 text-red-700"
-          : "border-slate-200 bg-slate-100 text-slate-700";
-
+  const label = status === "cod_pin_attempts_exhausted"
+    ? "PIN failed"
+    : status ? status.replace(/_/g, " ") : "Unknown";
   return (
-    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${classes} ${className}`}>
+    <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${getStatusToneClass(status)} ${className}`}>
       {label}
     </span>
   );
+}
+
+function StatusSelect({ value, options, onChange, disabled = false, label }) {
+  return (
+    <span className="admin-status-select-wrap" onClick={(event) => event.stopPropagation()}>
+      <select
+        aria-label={label}
+        className={`admin-status-select ${getStatusToneClass(value)}`}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+      >
+        {options.map((option) => (
+          <option key={option} value={option}>{formatStatusLabel(option)}</option>
+        ))}
+      </select>
+      <ChevronDown size={14} aria-hidden="true" className="admin-status-select-icon" />
+    </span>
+  );
+}
+
+function canVerifyCodPayment(order) {
+  const activeItems = (order.items || []).filter((item) => item.status !== "cancelled");
+  if (activeItems.length === 0) return false;
+  return activeItems.every((item) =>
+    item.status === "delivered" &&
+    Boolean(item.cod_driver_confirmed_at)
+  );
+}
+
+function formatStatusLabel(value) {
+  return String(value || "Unknown")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatActivityDetailValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.map(formatActivityDetailValue).join(", ");
+  if (typeof value === "object") {
+    return Object.entries(value)
+      .map(([key, entry]) => `${formatStatusLabel(key)}: ${formatActivityDetailValue(entry)}`)
+      .join(" · ");
+  }
+  return String(value);
+}
+
+function getOrderStatusOptions(order) {
+  const currentStatus = String(order.status || "");
+  const currentItems = order.items || [];
+  const canCancel = ["pending", "placed", "confirmed", "processing", "packed"].includes(currentStatus) &&
+    currentItems.length > 0 &&
+    !currentItems.some((item) => ["shipped", "out_for_delivery", "delivered"].includes(item.status));
+  const terminal = ["cancelled", "refunded"].includes(currentStatus);
+  const options = ORDER_STATUS_OPTIONS.filter(({ value }) => {
+    if (value === currentStatus) return true;
+    if (terminal) return false;
+    if (value === "cancelled" && !canCancel) return false;
+    if (value === "delivered" && order.payment_method === "cash_on_delivery" && !canVerifyCodPayment(order)) return false;
+    if (value === "refunded" && order.payment_status !== "collected") return false;
+    return true;
+  });
+
+  if (currentStatus && !options.some(({ value }) => value === currentStatus)) {
+    options.unshift({ value: currentStatus, label: formatStatusLabel(currentStatus) });
+  }
+  return options;
+}
+
+function getCodPaymentOptions(order) {
+  const currentStatus = String(order.payment_status || "pending");
+  if (currentStatus === "pending") {
+    const options = [{ value: "pending", label: "Pending" }];
+    if (order.status === "delivered" && canVerifyCodPayment(order)) {
+      options.push({ value: "collected", label: "Collected" });
+    }
+    return options;
+  }
+  if (currentStatus === "collected") {
+    return [
+      { value: "collected", label: "Collected" },
+      { value: "refunded", label: "Refunded" },
+    ];
+  }
+  return [{ value: currentStatus, label: formatStatusLabel(currentStatus) }];
 }
 
 function fileToDataUrl(file) {
@@ -66,7 +246,7 @@ function fileToDataUrl(file) {
 
 export default function AdminPortal() {
   const { token, user } = useAuth();
-  const { showToast } = useToast();
+  const showToast = useToast();
 
   const [section, setSection] = useState("overview");
   const [loading, setLoading] = useState(true);
@@ -74,38 +254,88 @@ export default function AdminPortal() {
 
   // Data collections
   const [overview, setOverview] = useState(null);
-  const [sellers, setSellers] = useState([]);
   const [usersData, setUsersData] = useState({ users: [], total: 0, page: 1, limit: 10 });
+  const [sellerApplications, setSellerApplications] = useState([]);
   const [products, setProducts] = useState([]);
+  const [savingProductVerification, setSavingProductVerification] = useState({});
   const [requests3d, setRequests3d] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [ordersError, setOrdersError] = useState("");
+  const [savingOrderFields, setSavingOrderFields] = useState({});
+  const [codReceipts, setCodReceipts] = useState([]);
+  const [codReceiptsError, setCodReceiptsError] = useState("");
+  const [reports, setReports] = useState([]);
+  const [reportsError, setReportsError] = useState("");
+  const [reportSearch, setReportSearch] = useState("");
+  const [reportStatuses, setReportStatuses] = useState({});
+  const [reportResolutionNotes, setReportResolutionNotes] = useState({});
+  const [reportSavingId, setReportSavingId] = useState(null);
+  const [logs, setLogs] = useState({ audit_logs: [], activity_logs: [] });
+  const [activitySearch, setActivitySearch] = useState("");
+  const [activityReportOpen, setActivityReportOpen] = useState(false);
+  const [activityReportSearch, setActivityReportSearch] = useState("");
+  const [activityHistoryActor, setActivityHistoryActor] = useState("");
+  const [activityRefreshing, setActivityRefreshing] = useState(false);
+  const [activityError, setActivityError] = useState("");
 
   // Filters & selection
   const [userSearch, setUserSearch] = useState("");
   const [userRole, setUserRole] = useState("all");
   const [userPage, setUserPage] = useState(1);
   const [selectedUser, setSelectedUser] = useState(null);
+  const [selectedSellerApplication, setSelectedSellerApplication] = useState(null);
+  const [accountDropdownOpen, setAccountDropdownOpen] = useState(false);
+  const [accountDialog, setAccountDialog] = useState(null);
+  const [accountForm, setAccountForm] = useState(EMPTY_ADMIN_ACCOUNT_FORM);
+  const [accountSaving, setAccountSaving] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const [showAccountPassword, setShowAccountPassword] = useState(false);
+  const [showAccountConfirmPassword, setShowAccountConfirmPassword] = useState(false);
+  const [resetLookup, setResetLookup] = useState("");
+  const [resetUser, setResetUser] = useState(null);
+  const [resetSearching, setResetSearching] = useState(false);
+  const [resetSaving, setResetSaving] = useState(false);
+  const [resetForm, setResetForm] = useState({ password: "", confirmPassword: "", reason: "" });
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
+  const accountDropdownRef = useRef(null);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [brokenImageUrls, setBrokenImageUrls] = useState(() => new Set());
 
   const [productSearch, setProductSearch] = useState("");
-  const [productStatus, setProductStatus] = useState("all");
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const productDetailDialogRef = useRef(null);
 
   const [reqSearch, setReqSearch] = useState("");
-  const [reqStatus, setReqStatus] = useState("all");
   const [selectedReq, setSelectedReq] = useState(null);
-  const [reqForm, setReqForm] = useState({ status: "requested", admin_note: "", model_url: "", model_object_key: "" });
+  const [reqForm, setReqForm] = useState({
+    status: "requested",
+    admin_note: "",
+    model_url: "",
+    model_object_key: "",
+    model_hotspots: [],
+  });
   const [uploadingGlb, setUploadingGlb] = useState(false);
   const [savingReq, setSavingReq] = useState(false);
+  const [hotspotEditorOpen, setHotspotEditorOpen] = useState(false);
 
   const [orderSearch, setOrderSearch] = useState("");
-  const [orderStatus, setOrderStatus] = useState("all");
   const [selectedOrder, setSelectedOrder] = useState(null);
 
   // Confirmation modal for destructive/reasoned actions
   const [confirmState, setConfirmState] = useState(null);
   const [confirmReason, setConfirmReason] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  function markImageBroken(url) {
+    if (!url) return;
+    setBrokenImageUrls((previous) => {
+      if (previous.has(url)) return previous;
+      const next = new Set(previous);
+      next.add(url);
+      return next;
+    });
+  }
 
   const api = useCallback(
     async (path, options = {}) => {
@@ -129,24 +359,124 @@ export default function AdminPortal() {
     setLoading(true);
     setError("");
     try {
-      const [ov, sel, prods, reqs, ords] = await Promise.all([
+      const [ov, prods, reqs, ords, applications] = await Promise.all([
         api("/api/admin/overview"),
-        api("/api/admin/sellers"),
-        api("/api/admin/products"),
+        api("/api/admin/products?include_deleted=1"),
         api("/api/admin/3d-requests"),
         api("/api/admin/orders"),
+        api("/api/admin/sellers?status=pending"),
+      ]);
+      const [activityData, reportData] = await Promise.all([
+        api("/api/admin/logs"),
+        api("/api/admin/reports"),
       ]);
       setOverview(ov);
-      setSellers(Array.isArray(sel) ? sel : []);
       setProducts(Array.isArray(prods) ? prods : []);
       setRequests3d(Array.isArray(reqs) ? reqs : []);
       setOrders(Array.isArray(ords) ? ords : []);
+      setSellerApplications(Array.isArray(applications) ? applications : []);
+      setLogs(activityData || { audit_logs: [], activity_logs: [] });
+      setActivityError("");
+      setReports(Array.isArray(reportData) ? reportData : []);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
   }, [api, token]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    const refreshSellerApplications = async () => {
+      try {
+        const data = await api("/api/admin/sellers?status=pending");
+        if (active) setSellerApplications(Array.isArray(data) ? data : []);
+      } catch (err) {
+        if (active) console.error("Refresh seller applications failed:", err);
+      }
+    };
+    const interval = window.setInterval(refreshSellerApplications, 15_000);
+    window.addEventListener("focus", refreshSellerApplications);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshSellerApplications);
+    };
+  }, [api, token]);
+
+  const loadActivityLogs = useCallback(async () => {
+    if (!token) return;
+    setActivityRefreshing(true);
+    setActivityError("");
+    try {
+      const data = await api("/api/admin/logs");
+      setLogs(data || { audit_logs: [], activity_logs: [] });
+    } catch (err) {
+      setActivityError(err.message || "Could not refresh activity.");
+    } finally {
+      setActivityRefreshing(false);
+    }
+  }, [api, token]);
+
+  const loadAdminOrders = useCallback(async () => {
+    try {
+      const data = await api("/api/admin/orders");
+      const nextOrders = Array.isArray(data) ? data : [];
+      setOrders(nextOrders);
+      setSelectedOrder((current) =>
+        current ? nextOrders.find((order) => order.id === current.id) || current : null
+      );
+      setOrdersError("");
+    } catch (err) {
+      setOrdersError(err.message || "Could not refresh orders.");
+    }
+  }, [api]);
+
+  const updateOrderField = useCallback(async (order, field, value) => {
+    const key = `${order.id}:${field}`;
+    setSavingOrderFields((current) => ({ ...current, [key]: true }));
+    try {
+      const isOrderStatus = field === "status";
+      const updatedOrder = await api(`/api/admin/orders/${order.id}/${isOrderStatus ? "status" : "payment-status"}`, {
+        method: "PATCH",
+        body: JSON.stringify(isOrderStatus ? { status: value } : { payment_status: value }),
+      });
+      setOrders((current) => current.map((item) =>
+        item.id === order.id ? { ...item, ...updatedOrder } : item
+      ));
+      showToast(isOrderStatus ? "Order status updated." : "Payment status updated.", "success");
+      await loadAdminOrders();
+    } catch (err) {
+      showToast(err.message || "Could not update this order.", "error");
+    } finally {
+      setSavingOrderFields((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    }
+  }, [api, loadAdminOrders, showToast]);
+
+  const loadReports = useCallback(async () => {
+    try {
+      const data = await api("/api/admin/reports");
+      setReports(Array.isArray(data) ? data : []);
+      setReportsError("");
+    } catch (err) {
+      setReportsError(err.message || "Could not refresh reports.");
+    }
+  }, [api]);
+
+  const loadCodReceipts = useCallback(async () => {
+    try {
+      const data = await api("/api/admin/receipts");
+      setCodReceipts(Array.isArray(data) ? data : []);
+      setCodReceiptsError("");
+    } catch (err) {
+      setCodReceiptsError(err.message || "Could not load COD receipts.");
+    }
+  }, [api]);
 
   const loadUsers = useCallback(async () => {
     if (!token) return;
@@ -166,10 +496,39 @@ export default function AdminPortal() {
   }, [api, showToast, token, userPage, userRole, userSearch]);
 
   useEffect(() => {
-    Promise.resolve().then(() => {
-      loadCore();
-    });
-  }, [loadCore]);
+    if (section !== "overview") return undefined;
+    const refresh = () => loadCore();
+    refresh();
+    const interval = window.setInterval(refresh, 30_000);
+    const activityInterval = window.setInterval(loadActivityLogs, 15_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.clearInterval(activityInterval);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [loadActivityLogs, loadCore, section]);
+
+  useEffect(() => {
+    if (section !== "orders") return undefined;
+    Promise.resolve().then(loadAdminOrders);
+    const interval = window.setInterval(loadAdminOrders, 10_000);
+    return () => window.clearInterval(interval);
+  }, [loadAdminOrders, section]);
+
+  useEffect(() => {
+    if (section !== "reports") return undefined;
+    Promise.resolve().then(loadReports);
+    const interval = window.setInterval(loadReports, 10_000);
+    return () => window.clearInterval(interval);
+  }, [loadReports, section]);
+
+  useEffect(() => {
+    if (section !== "receipts") return undefined;
+    Promise.resolve().then(loadCodReceipts);
+    const interval = window.setInterval(loadCodReceipts, 10_000);
+    return () => window.clearInterval(interval);
+  }, [loadCodReceipts, section]);
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -179,24 +538,124 @@ export default function AdminPortal() {
 
   function selectRequest(r) {
     setSelectedReq(r);
+    setHotspotEditorOpen(false);
     if (r) {
       setReqForm({
         status: r.status || "requested",
         admin_note: r.admin_note || "",
         model_url: r.model_url || "",
         model_object_key: r.model_object_key || "",
+        model_hotspots: Array.isArray(r.model_hotspots) ? r.model_hotspots : [],
       });
     }
   }
 
-  async function handleExportUsersCsv() {
+  useEffect(() => {
+    if (!selectedReq) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !savingReq && !uploadingGlb) {
+        if (hotspotEditorOpen) setHotspotEditorOpen(false);
+        else setSelectedReq(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedReq, savingReq, uploadingGlb, hotspotEditorOpen]);
+
+  useEffect(() => {
+    if (!selectedUser) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !confirmState) setSelectedUser(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedUser, confirmState]);
+
+  useEffect(() => {
+    if (!selectedSellerApplication) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !confirmState) setSelectedSellerApplication(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedSellerApplication, confirmState]);
+
+  useEffect(() => {
+    if (!activityHistoryActor) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setActivityHistoryActor("");
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activityHistoryActor]);
+
+  useEffect(() => {
+    if (!activityReportOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setActivityReportOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activityReportOpen]);
+
+  useEffect(() => {
+    if (!accountDropdownOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (!accountDropdownRef.current?.contains(event.target)) setAccountDropdownOpen(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setAccountDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [accountDropdownOpen]);
+
+  useEffect(() => {
+    if (!accountDialog) return undefined;
+    const handleKeyDown = (event) => {
+      if (
+        event.key === "Escape" &&
+        !accountSaving &&
+        !resetSaving &&
+        !resetSearching
+      ) {
+        setAccountDialog(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [accountDialog, accountSaving, resetSaving, resetSearching]);
+
+  useEffect(() => {
+    if (!selectedProduct) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !confirmState) setSelectedProduct(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedProduct, confirmState]);
+
+  useEffect(() => {
+    if (selectedProduct) productDetailDialogRef.current?.scrollTo({ top: 0 });
+  }, [selectedProduct]);
+
+  useEffect(() => {
+    if (!selectedOrder) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setSelectedOrder(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedOrder]);
+
+  async function handleExportCsv(path, filename) {
     setExportingCsv(true);
     try {
-      const params = new URLSearchParams();
-      if (userSearch.trim()) params.set("search", userSearch.trim());
-      if (userRole !== "all") params.set("role", userRole);
-      const qs = params.toString();
-      const res = await fetch(`/api/admin/users/export.csv${qs ? `?${qs}` : ""}`, {
+      const res = await fetch(path, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
@@ -207,16 +666,169 @@ export default function AdminPortal() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `buywise-users-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      showToast("Users CSV exported.", "success");
+      showToast("CSV exported.", "success");
     } catch (err) {
       showToast(err.message, "error");
     } finally {
       setExportingCsv(false);
+    }
+  }
+
+  async function handleExportUsersCsv() {
+    const params = new URLSearchParams();
+    if (userSearch.trim()) params.set("search", userSearch.trim());
+    if (userRole !== "all") params.set("role", userRole);
+    const qs = params.toString();
+    const dateTag = new Date().toISOString().slice(0, 10);
+    await handleExportCsv(
+      `/api/admin/exports/users.csv${qs ? `?${qs}` : ""}`,
+      `buywise-users-${dateTag}.csv`
+    );
+  }
+
+  function downloadActivityReport(format) {
+    const rows = filteredActivityReportRows;
+    if (rows.length === 0) {
+      showToast("There are no matching activity records to export.", "error");
+      return;
+    }
+
+    const generatedAt = formatDateTime(new Date());
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const searchTag = activityReportSearch.trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const filename = `buywise-activity-report${searchTag ? `-${searchTag}` : ""}-${dateTag}`;
+    const itemLabel = (item) => item.entityType
+      ? `${item.entityType}${item.entityId ? ` #${item.entityId}` : ""}`
+      : "No related item";
+    const actionLabel = (item) => String(item.action || "Activity").replaceAll("_", " ");
+    const detailsLabel = (item) => item.details
+      ? formatActivityDetailValue(item.details)
+      : "—";
+
+    if (format === "txt") {
+      const reportText = [
+        "BuyWise Activity Report",
+        `Generated: ${generatedAt}`,
+        `Search: ${activityReportSearch.trim() || "All activity"}`,
+        `Records: ${rows.length}`,
+        "",
+        ...rows.flatMap((item, index) => [
+          `${index + 1}. ${formatDateTime(item.createdAt)} | ${item.actor} (${item.actorRole})`,
+          `   Source: ${item.source}`,
+          `   Action: ${actionLabel(item)}`,
+          `   Item: ${itemLabel(item)}`,
+          `   Reason: ${item.reason || "—"}`,
+          `   Details: ${detailsLabel(item)}`,
+          "",
+        ]),
+      ].join("\n");
+      const url = URL.createObjectURL(new Blob([reportText], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${filename}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("Activity report downloaded as TXT.", "success");
+      return;
+    }
+
+    const tableRows = rows.map((item) => `
+      <tr>
+        <td>${escapeHtml(formatDateTime(item.createdAt))}</td>
+        <td>${escapeHtml(item.actor)}<br><small>${escapeHtml(item.actorRole)}</small></td>
+        <td>${escapeHtml(item.source)}<br><strong>${escapeHtml(actionLabel(item))}</strong></td>
+        <td>${escapeHtml(itemLabel(item))}${item.reason ? `<br><small>Reason: ${escapeHtml(item.reason)}</small>` : ""}</td>
+        <td>${escapeHtml(detailsLabel(item))}</td>
+      </tr>`).join("");
+    const reportHtml = `<!doctype html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <title>${escapeHtml(filename)}</title>
+          <style>
+            @page { size: A4 landscape; margin: 12mm; }
+            body { color: #131921; font: 12px Arial, sans-serif; }
+            h1 { margin: 0 0 6px; font-size: 22px; }
+            p { margin: 4px 0; color: #526071; }
+            table { width: 100%; margin-top: 18px; border-collapse: collapse; table-layout: fixed; }
+            th, td { padding: 8px; border: 1px solid #d9dee5; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+            th { background: #f2f4f7; }
+            th:nth-child(1) { width: 15%; }
+            th:nth-child(2) { width: 15%; }
+            th:nth-child(3) { width: 20%; }
+            th:nth-child(4) { width: 18%; }
+            small { color: #5d6878; }
+            tr { break-inside: avoid; }
+          </style>
+        </head>
+        <body>
+          <h1>BuyWise Activity Report</h1>
+          <p>Generated: ${escapeHtml(generatedAt)} · Search: ${escapeHtml(activityReportSearch.trim() || "All activity")} · Records: ${rows.length}</p>
+          <table>
+            <thead><tr><th>Date</th><th>Actor</th><th>Source / action</th><th>Item</th><th>Details</th></tr></thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </body>
+      </html>`;
+    const printWindow = window.open("", "_blank", "width=1000,height=800");
+    if (!printWindow) {
+      showToast("Allow pop-ups to save the activity report as PDF.", "error");
+      return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(reportHtml);
+    printWindow.document.close();
+    window.setTimeout(() => {
+      if (!printWindow.closed) {
+        printWindow.focus();
+        printWindow.print();
+      }
+    }, 300);
+    showToast("Choose Save as PDF in the print dialog.", "success");
+  }
+
+  async function updateReport(report) {
+    const status = reportStatuses[report.id] || report.status || "open";
+    const isCancellationRequest =
+      report.reason === "Order cancellation request" && report.target_type === "order";
+    const resolutionNote = String(
+      reportResolutionNotes[report.id] ?? report.resolution_note ?? ""
+    ).trim();
+    if (["resolved", "dismissed"].includes(status) && !resolutionNote) {
+      showToast("Add a resolution note before closing a report.", "error");
+      return;
+    }
+
+    setReportSavingId(report.id);
+    try {
+      const updated = await api(`/api/admin/reports/${report.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status, resolution_note: resolutionNote }),
+      });
+      setReports((current) =>
+        current.map((item) => item.id === report.id ? { ...item, ...updated } : item)
+      );
+      showToast(
+        isCancellationRequest && status === "resolved"
+          ? "Cancellation approved. Order records were updated."
+          : isCancellationRequest && status === "dismissed"
+            ? "Cancellation request declined."
+            : "Report updated.",
+        "success"
+      );
+    } catch (err) {
+      showToast(err.message || "Could not update report.", "error");
+    } finally {
+      setReportSavingId(null);
     }
   }
 
@@ -248,7 +860,9 @@ export default function AdminPortal() {
         ...prev,
         model_url: uploaded.url,
         model_object_key: uploaded.objectKey,
+        model_hotspots: [],
       }));
+      setHotspotEditorOpen(true);
       showToast("3D model (.glb) uploaded.", "success");
     } catch (err) {
       showToast(err.message, "error");
@@ -261,20 +875,34 @@ export default function AdminPortal() {
   async function handleSave3dRequest(overrideStatus) {
     if (!selectedReq) return;
     const nextStatus = overrideStatus || reqForm.status;
+    if (
+      nextStatus === "ready" &&
+      (!reqForm.model_hotspots.length ||
+        reqForm.model_hotspots.some(
+          (hotspot) => !hotspot.title?.trim() || !hotspot.description?.trim()
+        ))
+    ) {
+      showToast("Generate at least one point and add a description to every feature before publishing.", "error");
+      setHotspotEditorOpen(true);
+      return;
+    }
+
     setSavingReq(true);
     try {
-      const updated = await api(`/api/admin/3d-requests/${selectedReq.id}`, {
+      await api(`/api/admin/3d-requests/${selectedReq.id}`, {
         method: "PATCH",
         body: JSON.stringify({
           status: nextStatus,
           admin_note: reqForm.admin_note,
           model_url: reqForm.model_url,
           model_object_key: reqForm.model_object_key,
+          model_hotspots: reqForm.model_hotspots,
         }),
       });
       showToast(`3D request updated to ${nextStatus.replace(/_/g, " ")}.`, "success");
+      setHotspotEditorOpen(false);
+      setSelectedReq(null);
       await loadCore();
-      setSelectedReq((prev) => (prev ? { ...prev, ...updated } : null));
     } catch (err) {
       showToast(err.message, "error");
     } finally {
@@ -300,10 +928,264 @@ export default function AdminPortal() {
     }
   }
 
+  function openAccountDialog(type) {
+    setAccountDropdownOpen(false);
+    setAccountDialog(type);
+    setAccountError("");
+    setAccountForm(EMPTY_ADMIN_ACCOUNT_FORM);
+    setShowAccountPassword(false);
+    setShowAccountConfirmPassword(false);
+    setResetLookup("");
+    setResetUser(null);
+    setResetForm({ password: "", confirmPassword: "", reason: "" });
+    setShowResetPassword(false);
+    setShowResetConfirmPassword(false);
+  }
+
+  function closeAccountDialog() {
+    if (accountSaving || resetSaving || resetSearching) return;
+    setAccountDialog(null);
+    setAccountError("");
+    setAccountForm(EMPTY_ADMIN_ACCOUNT_FORM);
+    setShowAccountPassword(false);
+    setShowAccountConfirmPassword(false);
+    setResetUser(null);
+    setResetForm({ password: "", confirmPassword: "", reason: "" });
+    setShowResetPassword(false);
+    setShowResetConfirmPassword(false);
+  }
+
+  async function handleCreateAccountSubmit(event) {
+    event.preventDefault();
+    if (!["customer", "seller", "delivery", "admin"].includes(accountDialog)) return;
+    if (accountForm.password !== accountForm.confirmPassword) {
+      setAccountError("The passwords do not match.");
+      return;
+    }
+
+    setAccountSaving(true);
+    setAccountError("");
+    try {
+      const created = await api("/api/admin/accounts", {
+        method: "POST",
+        body: JSON.stringify({
+          role: accountDialog,
+          name: accountForm.name,
+          username: accountDialog === "customer" ? undefined : accountForm.username,
+          email: accountForm.email,
+          phone: accountForm.phone,
+          password: accountForm.password,
+          store_name: accountForm.store_name,
+          business_address: accountForm.business_address,
+        }),
+      });
+      const successMessage = accountDialog === "seller"
+        ? `Seller ID ${created.username} created and sent for review.`
+        : accountDialog === "customer"
+          ? "Customer account created. The customer can sign in with their email address."
+          : `${formatStatusLabel(accountDialog)} account ${created.username} created.`;
+      showToast(successMessage, "success");
+      setUserRole(accountDialog);
+      setUserSearch(created.username);
+      setUserPage(1);
+      setAccountDialog(null);
+      setAccountForm(EMPTY_ADMIN_ACCOUNT_FORM);
+      await loadCore();
+    } catch (err) {
+      setAccountError(err.message || "Could not create the account.");
+    } finally {
+      setAccountSaving(false);
+    }
+  }
+
+  async function handlePasswordResetSearch(event) {
+    event.preventDefault();
+    const identifier = resetLookup.trim();
+    if (!identifier) {
+      setAccountError("Enter an email address or phone number.");
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set(identifier.includes("@") ? "email" : "phone", identifier);
+    setResetSearching(true);
+    setAccountError("");
+    setResetUser(null);
+    try {
+      const found = await api(`/api/admin/users/lookup?${params.toString()}`);
+      setResetUser(found);
+      setResetForm({ password: "", confirmPassword: "", reason: "" });
+      setShowResetPassword(false);
+      setShowResetConfirmPassword(false);
+    } catch (err) {
+      setAccountError(err.message || "Could not find the account.");
+    } finally {
+      setResetSearching(false);
+    }
+  }
+
+  async function handlePasswordResetSubmit(event) {
+    event.preventDefault();
+    if (!resetUser) return;
+    if (resetForm.password !== resetForm.confirmPassword) {
+      setAccountError("The passwords do not match.");
+      return;
+    }
+    setResetSaving(true);
+    setAccountError("");
+    try {
+      const result = await api(`/api/admin/users/${resetUser.id}/password`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          password: resetForm.password,
+          reason: resetForm.reason,
+          lookup_email: resetLookup.includes("@") ? resetLookup.trim() : "",
+          lookup_phone: resetLookup.includes("@") ? "" : resetLookup.trim(),
+        }),
+      });
+      if (result.email_notification?.sent === false) {
+        showToast(`Password reset, but email notification failed: ${result.email_notification.reason || "delivery unavailable"}`, "error");
+      } else {
+        showToast(`Password reset for ${resetUser.username}.`, "success");
+      }
+      setAccountDialog(null);
+      setResetUser(null);
+      setResetForm({ password: "", confirmPassword: "", reason: "" });
+      await loadCore();
+    } catch (err) {
+      setAccountError(err.message || "Could not reset the password.");
+    } finally {
+      setResetSaving(false);
+    }
+  }
+
+  function changeUserStatus(targetUser, nextStatus) {
+    if (!targetUser || nextStatus === targetUser.status || targetUser.id === user?.id) return;
+
+    const saveStatus = async (reason) => {
+      const updated = await api(`/api/admin/users/${targetUser.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus, reason }),
+      });
+      setSelectedUser((current) =>
+        current?.id === targetUser.id ? { ...current, ...updated } : current
+      );
+      showToast(`User ${nextStatus}.`, "success");
+      await Promise.all([loadUsers(), loadCore()]);
+    };
+
+    if (nextStatus === "suspended") {
+      setConfirmState({
+        title: `Suspend ${targetUser.name}?`,
+        requireReason: true,
+        onConfirm: saveStatus,
+      });
+      return;
+    }
+
+    saveStatus("").catch((err) => showToast(err.message || "Could not update user status.", "error"));
+  }
+
+  function changeProductStatus(targetProduct, nextStatus) {
+    if (!targetProduct || targetProduct.is_deleted) return;
+    const actionByStatus = {
+      approved: "approve",
+      rejected: "reject",
+      correction_requested: "request_correction",
+      suspended: "suspend",
+      removed: "remove",
+    };
+    const action = actionByStatus[nextStatus];
+    if (!action || nextStatus === targetProduct.status) return;
+
+    const saveStatus = async (reason) => {
+      const updated = await api(`/api/admin/products/${targetProduct.id}/moderate`, {
+        method: "PATCH",
+        body: JSON.stringify({ action, reason }),
+      });
+      setSelectedProduct((current) =>
+        current?.id === targetProduct.id ? { ...current, ...updated } : current
+      );
+      setProducts((current) =>
+        current.map((product) => product.id === targetProduct.id
+          ? { ...product, ...updated }
+          : product)
+      );
+      showToast(`Product status updated to ${formatStatusLabel(nextStatus)}.`, "success");
+      await loadCore();
+    };
+
+    if (["rejected", "correction_requested", "suspended", "removed"].includes(nextStatus)) {
+      setConfirmState({
+        title: nextStatus === "removed"
+          ? `Remove ${targetProduct.name}? It will be hidden from the store while order history is preserved.`
+          : `${formatStatusLabel(nextStatus)} ${targetProduct.name}?`,
+        requireReason: true,
+        onConfirm: saveStatus,
+      });
+      return;
+    }
+
+    saveStatus("").catch((err) => showToast(err.message || "Could not update product status.", "error"));
+  }
+
+  async function reviewSellerApplication(application, action, reason = "") {
+    try {
+      const result = await api(`/api/admin/sellers/${application.id}/review`, {
+        method: "PATCH",
+        body: JSON.stringify({ action, reason }),
+      });
+      setSelectedSellerApplication(null);
+      showToast(
+        action === "approve" && result.seller_login_id
+          ? `Seller approved. Seller ID: ${result.seller_login_id}.`
+          : `Seller application ${action === "approve" ? "approved" : "rejected"}.`,
+        "success"
+      );
+      await Promise.all([loadUsers(), loadCore()]);
+    } catch (err) {
+      showToast(err.message || "Could not update the seller application.", "error");
+    }
+  }
+
+  async function changeProductVerificationStatus(targetProduct, nextStatus) {
+    if (
+      !targetProduct ||
+      !["fake", "verification_in_progress", "verified"].includes(nextStatus) ||
+      nextStatus === targetProduct.verification_status ||
+      savingProductVerification[targetProduct.id]
+    ) {
+      return;
+    }
+
+    setSavingProductVerification((current) => ({ ...current, [targetProduct.id]: true }));
+    try {
+      const updated = await api(`/api/admin/products/${targetProduct.id}/verification-status`, {
+        method: "PATCH",
+        body: JSON.stringify({ verification_status: nextStatus }),
+      });
+      setProducts((current) =>
+        current.map((product) => product.id === targetProduct.id
+          ? { ...product, ...updated }
+          : product)
+      );
+      setSelectedProduct((current) =>
+        current?.id === targetProduct.id ? { ...current, ...updated } : current
+      );
+      showToast(`Customer badge changed to ${formatStatusLabel(nextStatus)}.`, "success");
+    } catch (err) {
+      showToast(err.message || "Could not update the customer badge.", "error");
+    } finally {
+      setSavingProductVerification((current) => {
+        const next = { ...current };
+        delete next[targetProduct.id];
+        return next;
+      });
+    }
+  }
+
   const filteredProducts = useMemo(() => {
     const needle = productSearch.trim().toLowerCase();
     return products.filter((p) => {
-      if (productStatus !== "all" && String(p.status || "").toLowerCase() !== productStatus) return false;
       if (!needle) return true;
       return (
         String(p.name || "").toLowerCase().includes(needle) ||
@@ -311,12 +1193,11 @@ export default function AdminPortal() {
         String(p.category || "").toLowerCase().includes(needle)
       );
     });
-  }, [products, productSearch, productStatus]);
+  }, [products, productSearch]);
 
   const filteredRequests = useMemo(() => {
     const needle = reqSearch.trim().toLowerCase();
     return requests3d.filter((r) => {
-      if (reqStatus !== "all" && String(r.status || "").toLowerCase() !== reqStatus) return false;
       if (!needle) return true;
       return (
         String(r.product_name || "").toLowerCase().includes(needle) ||
@@ -324,12 +1205,11 @@ export default function AdminPortal() {
         String(r.seller_email || "").toLowerCase().includes(needle)
       );
     });
-  }, [requests3d, reqSearch, reqStatus]);
+  }, [requests3d, reqSearch]);
 
   const filteredOrders = useMemo(() => {
     const needle = orderSearch.trim().toLowerCase();
     return orders.filter((o) => {
-      if (orderStatus !== "all" && String(o.status || "").toLowerCase() !== orderStatus) return false;
       if (!needle) return true;
       return (
         String(o.id).includes(needle) ||
@@ -337,18 +1217,192 @@ export default function AdminPortal() {
         String(o.customer_email || "").toLowerCase().includes(needle)
       );
     });
-  }, [orders, orderSearch, orderStatus]);
+  }, [orders, orderSearch]);
+
+  const activityRows = useMemo(() => [
+    ...(logs.activity_logs || []).map((item) => ({
+      id: `activity-${item.id}`,
+      source: "Activity log",
+      actor: item.actor_username || "Unknown",
+      actorRole: item.actor_role || "—",
+      action: item.action,
+      entityType: item.entity_type,
+      entityId: item.entity_id,
+      reason: "",
+      details: item.details,
+      createdAt: item.created_at,
+    })),
+    ...(logs.audit_logs || []).map((item) => ({
+      id: `audit-${item.id}`,
+      source: "Admin audit",
+      actor: item.admin_username || "Admin",
+      actorRole: "admin",
+      action: item.action,
+      entityType: item.target_type,
+      entityId: item.target_id,
+      reason: item.reason,
+      details: item.metadata,
+      createdAt: item.created_at,
+    })),
+  ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)), [logs]);
+
+  const filteredActivityRows = useMemo(() => {
+    const needle = activitySearch.trim().toLowerCase();
+    if (!needle) return activityRows;
+    return activityRows.filter((item) =>
+      [
+        item.actor,
+        item.actorRole,
+        item.action,
+        item.entityType,
+        item.entityId,
+        item.reason,
+        JSON.stringify(item.details || ""),
+      ].join(" ").toLowerCase().includes(needle)
+    );
+  }, [activityRows, activitySearch]);
+
+  const filteredReports = useMemo(() => {
+    const needle = reportSearch.trim().toLowerCase();
+    if (!needle) return reports;
+    return reports.filter((report) => [
+      report.reporter_name,
+      report.reporter_username,
+      report.reporter_email,
+      report.target_type,
+      report.target_id,
+      report.title,
+      report.reason,
+      report.description,
+      report.order_products,
+      report.order_status,
+      report.status,
+      report.resolution_note,
+      report.source,
+    ].filter(Boolean).join(" ").toLowerCase().includes(needle));
+  }, [reports, reportSearch]);
+
+  const adminBadgeCounts = useMemo(() => {
+    const pendingSellerCount = sellerApplications.filter((application) => application.status === "pending").length;
+    const pendingProductCount = products.filter((product) => product.status === "pending").length;
+    const pending3dCount = requests3d.filter((request) =>
+      ["requested", "in_review", "in_progress"].includes(request.status)
+    ).length;
+    return {
+      users: pendingSellerCount,
+      products: pendingProductCount + pending3dCount,
+      orders: orders.filter((order) => ["pending", "placed"].includes(order.status)).length,
+      receipts: orders.filter((order) =>
+        order.payment_method === "cash_on_delivery" &&
+        order.status === "delivered" &&
+        order.payment_status === "pending"
+      ).length,
+      reports: reports.filter((report) => ["open", "investigating"].includes(report.status)).length +
+        pendingSellerCount,
+    };
+  }, [orders, products, reports, requests3d, sellerApplications]);
+
+  const reportSearchNeedle = activityReportSearch.trim().toLowerCase();
+  const filteredActivityReportRows = !reportSearchNeedle
+    ? activityRows
+    : activityRows.filter((item) =>
+      [
+        item.actor,
+        item.actorRole,
+        item.action,
+        item.entityType,
+        item.entityId,
+        item.reason,
+        JSON.stringify(item.details || ""),
+      ].join(" ").toLowerCase().includes(reportSearchNeedle)
+    );
+
+  const actorHistoryRows = useMemo(() => {
+    if (!activityHistoryActor) return [];
+    const actor = activityHistoryActor.toLowerCase();
+    return activityRows.filter((item) => item.actor.toLowerCase() === actor);
+  }, [activityHistoryActor, activityRows]);
 
   const userTotalPages = Math.max(1, Math.ceil((usersData.total || 0) / (usersData.limit || 10)));
+  const pageTitle =
+    section === "requests3d"
+      ? "3D Requests"
+      : NAV_ITEMS.find((item) => item.id === section)?.label || "Dashboard";
+  const sellerApplicationDetails = selectedSellerApplication || {};
 
   return (
     <DashboardShell
-      title={NAV_ITEMS.find((i) => i.id === section)?.label || "Dashboard"}
-      subtitle={user?.name || "Admin"}
-      items={NAV_ITEMS}
-      active={section}
+      title={pageTitle}
+      items={NAV_ITEMS.map((item) => ({
+        ...item,
+        badgeCount: adminBadgeCounts[item.id] || 0,
+      }))}
+      active={section === "requests3d" ? "products" : section}
       onChange={setSection}
+      sellerStyle
+      className="admin-portal"
     >
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          {section === "overview" && (
+            <p className="flex items-baseline gap-2 text-sm">
+              <span className="font-semibold tracking-tight">
+                <span className="text-[#131921]">Buy</span>
+                <span className="text-[#FFA41C]">Wise</span>
+              </span>
+              <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
+                Marketplace admin
+              </span>
+            </p>
+          )}
+          <h2 className={`${section === "overview" ? "mt-3" : ""} text-3xl font-light`}>
+            {pageTitle}
+          </h2>
+        </div>
+        {section === "overview" && (
+          <button
+            type="button"
+            disabled={exportingCsv}
+            onClick={() => handleExportCsv("/api/admin/exports/activity.csv", "buywise-activity.csv")}
+            className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em] disabled:opacity-50"
+          >
+            {exportingCsv ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            Export CSV
+          </button>
+        )}
+        {section === "users" && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={exportingCsv}
+              onClick={handleExportUsersCsv}
+              className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em] disabled:opacity-50"
+            >
+              {exportingCsv ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              Export CSV
+            </button>
+          </div>
+        )}
+        {section === "orders" && (
+          <button
+            type="button"
+            disabled={exportingCsv}
+            onClick={() => {
+              const params = new URLSearchParams();
+              if (orderSearch.trim()) params.set("search", orderSearch.trim());
+              const query = params.toString();
+              return handleExportCsv(
+                `/api/admin/exports/orders.csv${query ? `?${query}` : ""}`,
+                "buywise-orders.csv"
+              );
+            }}
+            className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em] disabled:opacity-50"
+          >
+            {exportingCsv ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            Export CSV
+          </button>
+        )}
+      </div>
       {loading && !overview ? (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -371,156 +1425,110 @@ export default function AdminPortal() {
         </div>
       ) : (
         <>
-          {/* DASHBOARD OVERVIEW */}
           {section === "overview" && (
-            <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs font-semibold uppercase text-slate-500">Registered Users</p>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">{overview?.users?.total ?? 0}</p>
-                  <p className="mt-1 text-xs text-slate-500">{overview?.users?.active ?? 0} active accounts</p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs font-semibold uppercase text-slate-500">Products</p>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">{overview?.products?.total ?? 0}</p>
-                  <p className="mt-1 text-xs text-slate-500">{overview?.products?.pending ?? 0} pending review</p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs font-semibold uppercase text-slate-500">3D Model Requests</p>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">{requests3d.length}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {requests3d.filter((r) => ["requested", "in_review", "in_progress"].includes(r.status)).length} open
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-5">
-                  <p className="text-xs font-semibold uppercase text-slate-500">Orders & Revenue</p>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">{money(overview?.orders?.gross_revenue)}</p>
-                  <p className="mt-1 text-xs text-slate-500">{overview?.orders?.total ?? 0} total orders</p>
-                </div>
+            <div className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {[
+                  { label: "Users", count: overview?.users?.total ?? 0, Icon: Users },
+                  { label: "Sellers", count: overview?.sellers?.total ?? 0, Icon: Store },
+                  { label: "Customers", count: overview?.customers?.total ?? 0, Icon: UserRound },
+                ].map(({ label, count, Icon }) => (
+                  <section key={label} className="admin-stat-card dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
+                      <Icon size={18} strokeWidth={1.7} className="text-[#c96a00]" aria-hidden="true" />
+                    </div>
+                    <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{count}</p>
+                  </section>
+                ))}
               </div>
 
-              {/* Seller Applications Queue */}
-              <div className="rounded-xl border border-slate-200 bg-white">
-                <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">Seller Applications</h2>
-                    <p className="text-xs text-slate-500">Approve, reject, or suspend seller accounts.</p>
+              <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                <div className="flex flex-col gap-3 border-b border-slate-200 p-3 sm:flex-row sm:items-center">
+                  <div className="admin-search-wrapper relative w-full max-w-[320px] flex-1">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={activitySearch}
+                      onChange={(event) => setActivitySearch(event.target.value)}
+                      aria-label="Search activity"
+                      placeholder="Search activity by user, action, or item..."
+                      className="w-full rounded-full border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#FFA41C]"
+                    />
                   </div>
+                  <button
+                    type="button"
+                    onClick={loadActivityLogs}
+                    disabled={activityRefreshing}
+                    className="inline-flex items-center justify-center gap-2 self-start rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#131921] hover:bg-slate-50 disabled:opacity-50 sm:self-auto"
+                  >
+                    {activityRefreshing
+                      ? <Loader2 size={14} className="animate-spin" />
+                      : <RefreshCw size={14} />}
+                    {activityRefreshing ? "Refreshing..." : "Refresh"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivityReportOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 self-start rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#131921] hover:bg-slate-50 sm:self-auto"
+                  >
+                    <Download size={14} />
+                    Download report
+                  </button>
                 </div>
-                {sellers.length === 0 ? (
-                  <p className="p-6 text-center text-sm text-slate-500">No seller applications found.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
-                        <tr>
-                          <th className="px-4 py-3">Store</th>
-                          <th className="px-4 py-3">Contact</th>
-                          <th className="px-4 py-3">Status</th>
-                          <th className="px-4 py-3 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {sellers.map((s) => (
-                          <tr key={s.id} className="hover:bg-slate-50">
-                            <td className="px-4 py-3">
-                              <p className="font-semibold text-slate-900">{s.store_name}</p>
-                              <p className="text-xs text-slate-500">{s.business_address || "—"}</p>
-                            </td>
-                            <td className="px-4 py-3 text-xs text-slate-600">
-                              <p>{s.contact_email || s.user_email}</p>
-                              <p>{s.contact_phone || "—"}</p>
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge value={s.status} />
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex gap-2">
-                                {s.status !== "approved" && (
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      try {
-                                        const result = await api(`/api/admin/sellers/${s.id}/review`, {
-                                          method: "PATCH",
-                                          body: JSON.stringify({ action: "approve" }),
-                                        });
-                                        if (result.seller_login_id) {
-                                          showToast(
-                                            `Seller approved. Seller ID: ${result.seller_login_id}. The applicant can finish setup in their BuyWise account.`,
-                                            "success"
-                                          );
-                                        } else {
-                                          showToast("Seller status updated.", "success");
-                                        }
-                                        await loadCore();
-                                      } catch (err) {
-                                        showToast(err.message, "error");
-                                      }
-                                    }}
-                                    className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
-                                  >
-                                    Approve
-                                  </button>
-                                )}
-                                {s.status === "pending" && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setConfirmState({
-                                        title: `Reject ${s.store_name}?`,
-                                        requireReason: true,
-                                        onConfirm: async (reason) => {
-                                          const result = await api(`/api/admin/sellers/${s.id}/review`, {
-                                            method: "PATCH",
-                                            body: JSON.stringify({ action: "reject", reason }),
-                                          });
-                                          showToast(
-                                            result.email_notification?.sent
-                                              ? "Seller rejected and email sent."
-                                              : "Seller rejected, but the email was not delivered. Check SMTP configuration.",
-                                            result.email_notification?.sent ? "success" : "error"
-                                          );
-                                          await loadCore();
-                                        },
-                                      })
-                                    }
-                                    className="rounded-md border border-red-200 px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
-                                  >
-                                    Reject
-                                  </button>
-                                )}
-                                {s.status === "approved" && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setConfirmState({
-                                        title: `Suspend ${s.store_name}?`,
-                                        requireReason: true,
-                                        onConfirm: async (reason) => {
-                                          await api(`/api/admin/sellers/${s.id}/review`, {
-                                            method: "PATCH",
-                                            body: JSON.stringify({ action: "suspend", reason }),
-                                          });
-                                          showToast("Seller suspended.", "success");
-                                          await loadCore();
-                                        },
-                                      })
-                                    }
-                                    className="rounded-md border border-red-200 px-3 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
-                                  >
-                                    Suspend
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                {activityError && (
+                  <p role="alert" className="border-b border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {activityError}
+                  </p>
                 )}
-              </div>
+                <HorizontalTableScroll title="Activity">
+                  <table className="w-full min-w-[780px] text-left text-sm">
+                    <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2">Date</th>
+                        <th className="px-4 py-2">Time</th>
+                        <th className="px-4 py-2">Actor</th>
+                        <th className="px-4 py-2">Action</th>
+                        <th className="px-4 py-2">Item</th>
+                        <th className="px-4 py-2">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredActivityRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                            {activityRows.length === 0 ? "No activity recorded yet." : "No activity matches your search."}
+                          </td>
+                        </tr>
+                      ) : filteredActivityRows.map((item) => (
+                        <tr key={item.id} className="odd:bg-white even:bg-slate-50/50 hover:bg-[#fff8ef]">
+                          <td className="whitespace-nowrap px-4 py-2 text-slate-500">{formatDate(item.createdAt)}</td>
+                          <td className="whitespace-nowrap px-4 py-2 text-slate-500">{formatTime(item.createdAt)}</td>
+                          <td className="whitespace-nowrap px-4 py-2">
+                            <button
+                              type="button"
+                              disabled={item.actor === "Unknown"}
+                              onClick={() => setActivityHistoryActor(item.actor)}
+                              className="font-medium text-slate-800 hover:text-[#c96a00] hover:underline disabled:cursor-default disabled:no-underline"
+                              aria-label={`View activity history for ${item.actor}`}
+                            >
+                              {item.actor}
+                            </button>
+                            <span className="ml-2 text-xs capitalize text-slate-500">{item.actorRole}</span>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2 text-slate-700">{String(item.action || "").replaceAll("_", " ")}</td>
+                          <td className="whitespace-nowrap px-4 py-2 text-slate-600">
+                            {item.entityType ? `${item.entityType}${item.entityId ? ` #${item.entityId}` : ""}` : "—"}
+                          </td>
+                          <td className="max-w-[360px] truncate px-4 py-2 text-slate-500">
+                            {item.reason || (item.details ? JSON.stringify(item.details) : "—")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </HorizontalTableScroll>
+              </section>
             </div>
           )}
 
@@ -529,8 +1537,8 @@ export default function AdminPortal() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
                 <div className="flex flex-wrap items-center gap-3 flex-1">
-                  <div className="relative min-w-[200px] flex-1">
-                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <div className="admin-search-wrapper relative w-full max-w-[320px]">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type="search"
                       value={userSearch}
@@ -539,7 +1547,7 @@ export default function AdminPortal() {
                         setUserPage(1);
                       }}
                       placeholder="Search users by name, email, or phone..."
-                      className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+                      className="admin-search-control w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
                     />
                   </div>
                   <select
@@ -555,36 +1563,76 @@ export default function AdminPortal() {
                     <option value="customer">Customer</option>
                     <option value="seller">Seller</option>
                     <option value="admin">Admin</option>
+                    <option value="delivery">Delivery staff</option>
                   </select>
                 </div>
-                <button
-                  type="button"
-                  disabled={exportingCsv}
-                  onClick={handleExportUsersCsv}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <Download size={15} />
-                  <span>{exportingCsv ? "Exporting..." : "Export CSV"}</span>
-                </button>
+                <div className="relative shrink-0" ref={accountDropdownRef}>
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={accountDropdownOpen}
+                    onClick={() => setAccountDropdownOpen((open) => !open)}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#131921] px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-white hover:bg-slate-700"
+                  >
+                    <Plus size={14} />
+                    Account actions
+                    <ChevronDown size={14} aria-hidden="true" />
+                  </button>
+                  {accountDropdownOpen && (
+                    <div
+                      role="menu"
+                      aria-label="User account actions"
+                      className="absolute right-0 top-full z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                    >
+                      {[
+                        ["customer", "Add customer ID"],
+                        ["seller", "Add seller ID"],
+                        ["delivery", "Add delivery ID"],
+                        ["admin", "Add admin ID"],
+                      ].map(([type, label]) => (
+                        <button
+                          key={type}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => openAccountDialog(type)}
+                          className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-[#fff8ef] hover:text-[#131921]"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => openAccountDialog("reset")}
+                        className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-[#fff8ef] hover:text-[#131921]"
+                      >
+                        Update password
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="grid gap-4 lg:grid-cols-12">
-                <div className={`${selectedUser ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-[28px] border border-slate-200 bg-white`}>
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[760px] text-left text-base">
-                      <thead className="border-b border-slate-200 bg-slate-50 text-sm font-semibold uppercase text-slate-500">
+                <div className="overflow-hidden rounded-md border border-slate-200 bg-white lg:col-span-12">
+                  <HorizontalTableScroll title="Users">
+                    <table className="w-full min-w-[1080px] text-left text-sm">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
-                          <th className="px-6 py-4">User</th>
-                          <th className="px-6 py-4">Phone</th>
-                          <th className="px-6 py-4">Role</th>
-                          <th className="px-6 py-4">Status</th>
-                          <th className="px-6 py-4">Created</th>
+                          <th className="px-4 py-3">ID</th>
+                          <th className="px-4 py-3">Name / Email</th>
+                          <th className="px-4 py-3">Phone</th>
+                          <th className="px-4 py-3">Last login</th>
+                          <th className="px-4 py-3">Last logout</th>
+                          <th className="px-4 py-3">Role</th>
+                          <th className="px-4 py-3">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {usersData.users.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-6 py-10 text-center text-slate-500">
+                            <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                               No matching users found.
                             </td>
                           </tr>
@@ -599,40 +1647,49 @@ export default function AdminPortal() {
                                   : ""
                               }`}
                             >
-                              <td className="px-6 py-4">
+                              <td className="px-4 py-2.5 text-xs text-slate-500">{u.id}</td>
+                              <td className="px-4 py-2.5">
                                 <div className="flex items-center gap-4">
-                                  {u.avatar_url ? (
+                                  {u.avatar_url && !brokenImageUrls.has(u.avatar_url) ? (
                                     <img
                                       src={u.avatar_url}
                                       alt={u.name}
-                                      className="h-12 w-12 rounded-full border border-slate-200 object-cover"
+                                      className="h-9 w-9 rounded-full border border-slate-200 object-cover"
+                                      onError={() => markImageBroken(u.avatar_url)}
                                     />
                                   ) : (
-                                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-base font-medium text-slate-600">
+                                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-sm font-medium text-slate-600">
                                       {(u.name || "U").charAt(0).toUpperCase()}
                                     </div>
                                   )}
                                   <div className="min-w-0">
                                     <p className="truncate font-semibold text-slate-900">{u.name}</p>
-                                    <p className="truncate text-sm text-slate-500">{u.email || "—"}</p>
+                                    <p className="truncate text-xs text-slate-500">{u.email || "—"}</p>
                                   </div>
                                 </div>
                               </td>
-                              <td className="px-6 py-4 text-slate-600">{u.phone || "—"}</td>
-                              <td className="px-6 py-4 capitalize text-slate-700">{u.role}</td>
-                              <td className="px-6 py-4">
-                                <StatusBadge value={u.status} className="px-4 py-1 text-sm" />
+                              <td className="px-4 py-2.5 text-slate-600">{u.phone || "—"}</td>
+                              <td className="whitespace-nowrap px-4 py-2.5 text-xs text-slate-500">{formatDateTime(u.last_login_at)}</td>
+                              <td className="whitespace-nowrap px-4 py-2.5 text-xs text-slate-500">{formatDateTime(u.last_logout_at)}</td>
+                              <td className="px-4 py-2.5 capitalize text-slate-700">{u.role}</td>
+                              <td className="px-4 py-2.5" onClick={(event) => event.stopPropagation()}>
+                                <StatusSelect
+                                  label={`Change status for ${u.name || "user"}`}
+                                  value={u.status}
+                                  options={["active", "suspended"]}
+                                  onChange={(nextStatus) => changeUserStatus(u, nextStatus)}
+                                  disabled={u.id === user?.id}
+                                />
                               </td>
-                              <td className="px-6 py-4 text-sm text-slate-500">{formatDate(u.created_at)}</td>
                             </tr>
                           ))
                         )}
                       </tbody>
                     </table>
-                  </div>
+                  </HorizontalTableScroll>
 
                   {/* Pagination */}
-                  <div className="flex items-center justify-between border-t border-slate-200 px-6 py-4 text-sm text-slate-500">
+                  <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
                     <span>
                       Showing {usersData.users.length} of {usersData.total} matching users
                     </span>
@@ -661,88 +1718,133 @@ export default function AdminPortal() {
                 </div>
 
                 {selectedUser && (
-                  <aside className="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-5">
-                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                      <div className="flex items-center gap-3">
-                        {selectedUser.avatar_url ? (
-                          <img
-                            src={selectedUser.avatar_url}
-                            alt={selectedUser.name}
-                            className="h-12 w-12 rounded-full border border-slate-200 object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 font-bold text-slate-600">
-                            {(selectedUser.name || "U").charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <div>
-                          <h3 className="font-bold text-slate-900">{selectedUser.name}</h3>
-                          <p className="text-xs text-slate-500">{selectedUser.email}</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedUser(null)}
-                        aria-label="Close user detail"
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-
-                    <div className="mt-4 space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Role</span>
-                        <span className="font-medium capitalize text-slate-900">{selectedUser.role}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Phone</span>
-                        <span className="text-slate-900">{selectedUser.phone || "—"}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Status</span>
-                        <StatusBadge value={selectedUser.status} />
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Joined</span>
-                        <span className="text-slate-900">{formatDate(selectedUser.created_at)}</span>
-                      </div>
-                    </div>
-
-                    {selectedUser.id !== user?.id && (
-                      <div className="mt-5 pt-4 border-t border-slate-100">
+                  <div
+                    className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                    onClick={() => {
+                      if (!confirmState) setSelectedUser(null);
+                    }}
+                  >
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="admin-user-detail-title"
+                      className="seller-add-modal portal-dialog-panel w-full max-w-[600px] p-4 sm:p-5"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="relative border-b border-slate-200 pb-4 text-center">
+                        <span className="t-label">BuyWise</span>
+                        <h3 id="admin-user-detail-title" className="mt-3 text-2xl font-light text-[#131921]">User details</h3>
                         <button
                           type="button"
-                          onClick={() =>
-                            setConfirmState({
-                              title:
-                                selectedUser.status === "suspended"
-                                  ? `Reactivate ${selectedUser.name}?`
-                                  : `Suspend ${selectedUser.name}?`,
-                              requireReason: selectedUser.status !== "suspended",
-                              onConfirm: async (reason) => {
-                                const nextStatus = selectedUser.status === "suspended" ? "active" : "suspended";
-                                const updated = await api(`/api/admin/users/${selectedUser.id}/status`, {
-                                  method: "PATCH",
-                                  body: JSON.stringify({ status: nextStatus, reason }),
-                                });
-                                showToast(`User ${nextStatus}.`, "success");
-                                setSelectedUser((prev) => (prev ? { ...prev, ...updated } : null));
-                                await loadUsers();
-                              },
-                            })
-                          }
-                          className={`w-full rounded-lg px-4 py-2 text-xs font-semibold ${
-                            selectedUser.status === "suspended"
-                              ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                              : "border border-red-200 text-red-600 hover:bg-red-50"
-                          }`}
+                          onClick={() => setSelectedUser(null)}
+                          aria-label="Close user detail"
+                          className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5"
                         >
-                          {selectedUser.status === "suspended" ? "Reactivate User" : "Suspend User"}
+                          <X size={18} />
                         </button>
                       </div>
-                    )}
-                  </aside>
+
+                      <div className="mt-5 grid gap-5 sm:grid-cols-[88px_minmax(0,1fr)]">
+                        <div className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-white text-lg font-medium text-slate-600 sm:mx-0">
+                          {selectedUser.avatar_url && !brokenImageUrls.has(selectedUser.avatar_url) ? (
+                            <img
+                              src={selectedUser.avatar_url}
+                              alt={selectedUser.name}
+                              className="h-full w-full object-cover"
+                              onError={() => markImageBroken(selectedUser.avatar_url)}
+                            />
+                          ) : (
+                            (selectedUser.name || "U").charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-lg font-medium text-[#131921]">{selectedUser.name || "User"}</h4>
+                          <p className="mt-1 break-words text-sm text-slate-600">{selectedUser.email || "—"}</p>
+                          <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Role</dt>
+                              <dd className="mt-1 capitalize text-[#131921]">{selectedUser.role || "—"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Phone</dt>
+                              <dd className="mt-1 break-words text-[#131921]">{selectedUser.phone || "—"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Status</dt>
+                              <dd className="mt-1"><StatusBadge value={selectedUser.status} /></dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Joined</dt>
+                              <dd className="mt-1 text-[#131921]">{formatDate(selectedUser.created_at)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Last login</dt>
+                              <dd className="mt-1 break-words text-[#131921]">{formatDateTime(selectedUser.last_login_at)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Last logout</dt>
+                              <dd className="mt-1 break-words text-[#131921]">{formatDateTime(selectedUser.last_logout_at)}</dd>
+                            </div>
+                          </dl>
+                        </div>
+                      </div>
+
+                      {selectedUser.status_reason && (
+                        <div className="mt-5 border-t border-slate-200 pt-4 text-sm">
+                          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Status reason</p>
+                          <p className="mt-1 break-words text-slate-800">{selectedUser.status_reason}</p>
+                        </div>
+                      )}
+
+                      {selectedUser.seller_profile_id && selectedUser.seller_status === "pending" && (
+                        <div className="mt-4 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const result = await api(`/api/admin/sellers/${selectedUser.seller_profile_id}/review`, {
+                                  method: "PATCH",
+                                  body: JSON.stringify({ action: "approve" }),
+                                });
+                                showToast(
+                                  result.seller_login_id
+                                    ? `Seller approved. Seller ID: ${result.seller_login_id}.`
+                                    : "Seller approved.",
+                                  "success"
+                                );
+                                setSelectedUser(null);
+                                await Promise.all([loadUsers(), loadCore()]);
+                              } catch (error) {
+                                showToast(error.message, "error");
+                              }
+                            }}
+                            className="dashboard-action-button w-full"
+                          >
+                            Approve seller
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmState({
+                              title: `Reject seller application for ${selectedUser.name}?`,
+                              requireReason: true,
+                              onConfirm: async (reason) => {
+                                await api(`/api/admin/sellers/${selectedUser.seller_profile_id}/review`, {
+                                  method: "PATCH",
+                                  body: JSON.stringify({ action: "reject", reason }),
+                                });
+                                showToast("Seller application rejected.", "success");
+                                setSelectedUser(null);
+                                await Promise.all([loadUsers(), loadCore()]);
+                              },
+                            })}
+                            className="w-full rounded-full border border-red-300 bg-transparent px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FFA41C]"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
@@ -751,47 +1853,93 @@ export default function AdminPortal() {
           {/* PRODUCTS MODERATION */}
           {section === "products" && (
             <div className="space-y-4">
+              <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                <HorizontalTableScroll title="3D model requests">
+                  <table className="w-full min-w-[680px] text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Product</th>
+                        <th className="px-4 py-2.5">Seller</th>
+                        <th className="px-4 py-2.5">Requested</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {requests3d.length === 0 ? (
+                        <tr><td colSpan={5} className="px-4 py-7 text-center text-slate-500">No 3D model requests.</td></tr>
+                      ) : requests3d.map((request) => (
+                        <tr key={request.id} className="h-10 hover:bg-[#fff8ef]">
+                          <td className="px-4 py-2 font-medium text-slate-800">{request.product_name}</td>
+                          <td className="px-4 py-2 text-slate-600">{request.seller_name}</td>
+                          <td className="px-4 py-2 text-xs text-slate-500">{formatDate(request.requested_at)}</td>
+                          <td className="px-4 py-2"><StatusBadge value={request.status} /></td>
+                          <td className="px-4 py-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectRequest(request);
+                                setSection("requests3d");
+                              }}
+                              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-semibold text-[#131921] hover:bg-slate-50"
+                            >
+                              Review
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </HorizontalTableScroll>
+              </section>
+
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                <div className="relative min-w-[200px] flex-1">
-                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <div className="admin-search-wrapper relative w-full max-w-[320px]">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="search"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     placeholder="Search products by name, seller, or category..."
-                    className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+                    className="admin-search-control w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
-                <select
-                  value={productStatus}
-                  onChange={(e) => setProductStatus(e.target.value)}
-                  aria-label="Filter products by status"
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
+                <button
+                  type="button"
+                  onClick={loadAdminOrders}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  <option value="all">All statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="approved">Approved</option>
-                  <option value="rejected">Rejected</option>
-                </select>
+                  Refresh orders
+                </button>
               </div>
+              {ordersError && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                  {ordersError}
+                </p>
+              )}
 
               <div className="grid gap-4 lg:grid-cols-12">
-                <div className={`${selectedProduct ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-xl border border-slate-200 bg-white`}>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+                <div className="overflow-hidden rounded-md border border-slate-200 bg-white lg:col-span-12">
+                  <HorizontalTableScroll title="Products">
+                    <table className="w-full min-w-[1120px] text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
+                          <th className="px-4 py-3">ID</th>
                           <th className="px-4 py-3">Product</th>
                           <th className="px-4 py-3">Seller</th>
                           <th className="px-4 py-3">Category</th>
                           <th className="px-4 py-3">Price</th>
+                          <th className="px-4 py-3">Stock</th>
+                          <th className="px-4 py-3">Date added</th>
+                          <th className="px-4 py-3">Date removed</th>
+                          <th className="px-4 py-3">Customer badge</th>
                           <th className="px-4 py-3">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {filteredProducts.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                            <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
                               No matching products.
                             </td>
                           </tr>
@@ -800,16 +1948,24 @@ export default function AdminPortal() {
                             <tr
                               key={p.id}
                               onClick={() => setSelectedProduct(p)}
-                              className={`cursor-pointer hover:bg-slate-50 ${
-                                selectedProduct?.id === p.id ? "bg-blue-50/60" : ""
+                              className={`cursor-pointer hover:bg-[#fff8ef] ${
+                                selectedProduct?.id === p.id ? "bg-[#fff1e0]" : ""
                               }`}
                             >
+                              <td className="px-4 py-3 text-xs text-slate-500">{p.id}</td>
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-3">
-                                  <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                                    {p.image ? (
-                                      <img src={p.image} alt={p.name} className="h-full w-full object-cover" />
-                                    ) : null}
+                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white">
+                                    {p.image && !brokenImageUrls.has(p.image) ? (
+                                      <img
+                                        src={p.image}
+                                        alt={p.name}
+                                        className="h-full w-full object-contain p-0.5"
+                                        onError={() => markImageBroken(p.image)}
+                                      />
+                                    ) : (
+                                      <Package size={17} className="text-slate-400" aria-hidden="true" />
+                                    )}
                                   </div>
                                   <span className="font-semibold text-slate-900">{p.name}</span>
                                 </div>
@@ -817,111 +1973,179 @@ export default function AdminPortal() {
                               <td className="px-4 py-3 text-slate-600">{p.seller_name || "BuyWise"}</td>
                               <td className="px-4 py-3 text-slate-600">{p.category || "—"}</td>
                               <td className="px-4 py-3 font-medium text-slate-900">{money(p.price)}</td>
-                              <td className="px-4 py-3">
-                                <StatusBadge value={p.status} />
+                              <td className="px-4 py-3 text-right tabular-nums text-slate-700">{p.stock ?? 0}</td>
+                              <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatDate(p.created_at)}</td>
+                              <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatDate(p.removed_at)}</td>
+                              <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
+                                <StatusSelect
+                                  label={`Change customer badge for ${p.name}`}
+                                  value={p.verification_status}
+                                  options={["fake", "verification_in_progress", "verified"]}
+                                  onChange={(nextStatus) => changeProductVerificationStatus(p, nextStatus)}
+                                  disabled={Boolean(savingProductVerification[p.id])}
+                                />
+                              </td>
+                              <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
+                                <StatusSelect
+                                  label={`Change status for ${p.name}`}
+                                  value={p.is_deleted ? "removed" : p.status}
+                                  options={p.is_deleted
+                                    ? ["removed"]
+                                    : [
+                                        ...(p.status === "pending" ? ["pending"] : []),
+                                        "approved",
+                                        "rejected",
+                                        "correction_requested",
+                                        "suspended",
+                                        "removed",
+                                      ]}
+                                  onChange={(nextStatus) => changeProductStatus(p, nextStatus)}
+                                  disabled={p.is_deleted}
+                                />
                               </td>
                             </tr>
                           ))
                         )}
                       </tbody>
                     </table>
-                  </div>
+                  </HorizontalTableScroll>
                 </div>
 
                 {selectedProduct && (
-                  <aside className="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-5">
-                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                      <div>
-                        <h3 className="font-bold text-slate-900">{selectedProduct.name}</h3>
-                        <p className="text-xs text-slate-500">{selectedProduct.seller_name || "BuyWise"}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProduct(null)}
-                        aria-label="Close product detail"
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-
-                    {selectedProduct.image && (
-                      <img
-                        src={selectedProduct.image}
-                        alt={selectedProduct.name}
-                        className="mt-4 h-40 w-full rounded-lg border border-slate-200 object-contain bg-slate-50"
-                      />
-                    )}
-
-                    <div className="mt-4 space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Category</span>
-                        <span>{selectedProduct.category || "—"}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Price</span>
-                        <span className="font-semibold">{money(selectedProduct.price)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Status</span>
-                        <StatusBadge value={selectedProduct.status} />
-                      </div>
-                    </div>
-
-                    {selectedProduct.short_description && (
-                      <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-                        {selectedProduct.short_description}
-                      </p>
-                    )}
-
-                    <div className="mt-5 flex flex-col gap-2">
-                      {selectedProduct.status !== "approved" && (
+                  <div
+                    className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                    onClick={() => {
+                      if (!confirmState) setSelectedProduct(null);
+                    }}
+                  >
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="admin-product-detail-title"
+                      ref={productDetailDialogRef}
+                      className="seller-add-modal portal-dialog-panel w-full max-w-[600px] p-4 sm:p-5"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="relative border-b border-slate-200 pb-4 text-center">
+                        <span className="t-label">BuyWise</span>
+                        <h3 id="admin-product-detail-title" className="mt-3 text-2xl font-light text-[#131921]">Product details</h3>
+                        <p className="mt-1 break-words text-sm text-slate-500">{selectedProduct.name}</p>
                         <button
                           type="button"
-                          onClick={async () => {
-                            try {
-                              const upd = await api(`/api/admin/products/${selectedProduct.id}/moderate`, {
-                                method: "PATCH",
-                                body: JSON.stringify({ action: "approve" }),
-                              });
-                              showToast("Product approved.", "success");
-                              setSelectedProduct((prev) => (prev ? { ...prev, ...upd } : null));
-                              await loadCore();
-                            } catch (err) {
-                              showToast(err.message, "error");
-                            }
-                          }}
-                          className="w-full rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                          onClick={() => setSelectedProduct(null)}
+                          aria-label="Close product detail"
+                          className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5"
                         >
-                          Approve Product
+                          <X size={18} />
                         </button>
+                      </div>
+
+                      <div className="mt-5 grid gap-5 sm:grid-cols-[160px_minmax(0,1fr)]">
+                        <div className="mx-auto flex h-32 w-32 max-w-full items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 sm:mx-0">
+                          {selectedProduct.image && !brokenImageUrls.has(selectedProduct.image) ? (
+                            <img
+                              src={selectedProduct.image}
+                              alt={selectedProduct.name}
+                              className="h-full w-full object-contain p-2"
+                              onError={() => markImageBroken(selectedProduct.image)}
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center gap-2 text-center text-slate-400">
+                              <Package size={28} aria-hidden="true" />
+                              <span className="text-xs">No product photo</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <dl className="grid grid-cols-1 content-start gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+                          <div className="min-w-0">
+                            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Seller</dt>
+                            <dd className="mt-1 break-words text-[#131921]">{selectedProduct.seller_name || "BuyWise"}</dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Category</dt>
+                            <dd className="mt-1 break-words text-[#131921]">{selectedProduct.category || "—"}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Price</dt>
+                            <dd className="mt-1 font-medium text-[#131921]">{money(selectedProduct.price)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Stock</dt>
+                            <dd className="mt-1 text-[#131921]">{selectedProduct.stock ?? 0}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Date added</dt>
+                            <dd className="mt-1 text-[#131921]">{formatDate(selectedProduct.created_at)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Date removed</dt>
+                            <dd className="mt-1 text-[#131921]">{formatDate(selectedProduct.removed_at)}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Status</dt>
+                            <dd className="mt-1">
+                              <StatusBadge value={selectedProduct.is_deleted ? "removed" : selectedProduct.status} />
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+
+                      {selectedProduct.short_description && (
+                        <div className="mt-5 border-t border-slate-200 pt-4">
+                          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Description</p>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
+                            {selectedProduct.short_description}
+                          </p>
+                        </div>
                       )}
-                      {selectedProduct.status !== "rejected" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmState({
-                              title: `Reject ${selectedProduct.name}?`,
-                              requireReason: true,
-                              onConfirm: async (reason) => {
-                                const upd = await api(`/api/admin/products/${selectedProduct.id}/moderate`, {
-                                  method: "PATCH",
-                                  body: JSON.stringify({ action: "reject", reason }),
-                                });
-                                showToast("Product rejected.", "success");
-                                setSelectedProduct((prev) => (prev ? { ...prev, ...upd } : null));
-                                await loadCore();
-                              },
-                            })
-                          }
-                          className="w-full rounded-lg border border-red-200 px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
-                        >
-                          Reject Product
-                        </button>
+
+                      {selectedProduct.model_3d && (
+                        <section className="mt-5 border-t border-slate-200 pt-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                              Submitted 3D model
+                            </h4>
+                            <span className="text-xs text-slate-500">
+                              {(selectedProduct.model_hotspots || []).length} interactive features
+                            </span>
+                          </div>
+                          <div className="relative mt-3 h-72 overflow-hidden rounded-xl bg-slate-950">
+                            <ModelViewer
+                              productId={selectedProduct.id}
+                              model3d={selectedProduct.model_3d}
+                              hotspots={selectedProduct.model_hotspots || []}
+                              className="absolute inset-0"
+                            />
+                          </div>
+                          <p className="mt-2 text-xs leading-5 text-slate-500">
+                            The seller’s model and feature details remain unpublished until you approve the product.
+                          </p>
+                        </section>
                       )}
+
                     </div>
-                  </aside>
+                  </div>
                 )}
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={exportingCsv}
+                  onClick={() => {
+                    const params = new URLSearchParams();
+                    if (productSearch.trim()) params.set("search", productSearch.trim());
+                    const query = params.toString();
+                    return handleExportCsv(
+                      `/api/admin/exports/products.csv${query ? `?${query}` : ""}`,
+                      "buywise-products.csv"
+                    );
+                  }}
+                  className="inline-flex items-center gap-2 rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#131921] hover:bg-slate-50 disabled:opacity-60"
+                >
+                  {exportingCsv ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                  Export products CSV
+                </button>
               </div>
             </div>
           )}
@@ -929,35 +2153,28 @@ export default function AdminPortal() {
           {/* 3D REQUESTS MANAGEMENT */}
           {section === "requests3d" && (
             <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setSection("products")}
+                className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#131921] hover:bg-slate-50"
+              >
+                Back to Products
+              </button>
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                <div className="relative min-w-[200px] flex-1">
-                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <div className="admin-search-wrapper relative w-full max-w-[320px]">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="search"
                     value={reqSearch}
                     onChange={(e) => setReqSearch(e.target.value)}
                     placeholder="Search 3D requests by product or seller..."
-                    className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+                    className="admin-search-control w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
-                <select
-                  value={reqStatus}
-                  onChange={(e) => setReqStatus(e.target.value)}
-                  aria-label="Filter 3D requests by status"
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
-                >
-                  <option value="all">All statuses</option>
-                  <option value="requested">Requested</option>
-                  <option value="in_review">In Review</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="ready">Ready</option>
-                  <option value="declined">Declined</option>
-                </select>
               </div>
 
-              <div className="grid gap-4 lg:grid-cols-12">
-                <div className={`${selectedReq ? "lg:col-span-7" : "lg:col-span-12"} overflow-hidden rounded-xl border border-slate-200 bg-white`}>
-                  <div className="overflow-x-auto">
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <HorizontalTableScroll title="3D requests">
                     <table className="w-full text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
@@ -980,19 +2197,22 @@ export default function AdminPortal() {
                               key={r.id}
                               onClick={() => selectRequest(r)}
                               className={`cursor-pointer hover:bg-slate-50 ${
-                                selectedReq?.id === r.id ? "bg-blue-50/60" : ""
+                                selectedReq?.id === r.id ? "bg-[#fff1e0]" : ""
                               }`}
                             >
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-3">
                                   <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                                    {r.product_images?.[0] ? (
+                                    {r.product_images?.[0] && !brokenImageUrls.has(r.product_images[0]) ? (
                                       <img
                                         src={r.product_images[0]}
                                         alt={r.product_name}
-                                        className="h-full w-full object-cover"
+                                        className="h-full w-full object-contain p-0.5"
+                                        onError={() => markImageBroken(r.product_images[0])}
                                       />
-                                    ) : null}
+                                    ) : (
+                                      <Package size={17} className="text-slate-400" aria-hidden="true" />
+                                    )}
                                   </div>
                                   <div>
                                     <p className="font-semibold text-slate-900">{r.product_name}</p>
@@ -1015,48 +2235,85 @@ export default function AdminPortal() {
                         )}
                       </tbody>
                     </table>
-                  </div>
-                </div>
+                  </HorizontalTableScroll>
+              </div>
 
                 {selectedReq && (
-                  <aside className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5">
-                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                      <div>
-                        <h3 className="font-bold text-slate-900">{selectedReq.product_name}</h3>
-                        <p className="text-xs text-slate-500">
+                  <div
+                    className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                    onClick={() => {
+                      if (!savingReq && !uploadingGlb) {
+                        setHotspotEditorOpen(false);
+                        setSelectedReq(null);
+                      }
+                    }}
+                  >
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="admin-3d-request-title"
+                      className="seller-add-modal portal-dialog-panel portal-dialog-panel--form w-full max-w-[500px] p-4 sm:p-5"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="relative text-center">
+                        <h3
+                          id="admin-3d-request-title"
+                          className="text-[clamp(1.75rem,4vw,2.25rem)] font-light tracking-tight text-slate-900"
+                        >
+                          Review 3D Model Request
+                        </h3>
+                        <button
+                          type="button"
+                          disabled={savingReq || uploadingGlb}
+                          onClick={() => {
+                            setHotspotEditorOpen(false);
+                            setSelectedReq(null);
+                          }}
+                          aria-label="Close 3D request"
+                          className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5 disabled:opacity-50"
+                        >
+                          <X size={18} />
+                        </button>
+                      </div>
+                      <div className="mt-4 text-center">
+                        <p className="text-base font-medium text-slate-900">{selectedReq.product_name}</p>
+                        <p className="mt-1 text-xs text-slate-600">
                           Seller: {selectedReq.seller_name} ({selectedReq.seller_email})
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedReq(null)}
-                        aria-label="Close 3D request detail"
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
 
                     {Array.isArray(selectedReq.product_images) && selectedReq.product_images.length > 0 && (
-                      <div className="mt-4 grid grid-cols-3 gap-2">
+                      <div className="mt-5 grid grid-cols-3 gap-2 sm:grid-cols-4">
                         {selectedReq.product_images.map((img, idx) => (
-                          <img
-                            key={idx}
-                            src={img}
-                            alt={`${selectedReq.product_name} ${idx + 1}`}
-                            className="h-20 w-full rounded-lg border border-slate-200 object-cover"
-                          />
+                          <div key={`${img}-${idx}`} className="flex h-24 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white">
+                            {img && !brokenImageUrls.has(img) ? (
+                              <img
+                                src={img}
+                                alt={`${selectedReq.product_name} ${idx + 1}`}
+                                className="h-full w-full object-contain p-1"
+                                onError={() => markImageBroken(img)}
+                              />
+                            ) : (
+                              <Package size={17} className="text-slate-400" aria-hidden="true" />
+                            )}
+                          </div>
                         ))}
                       </div>
                     )}
 
                     {selectedReq.seller_note && (
-                      <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                      <div className="mt-4 rounded-lg bg-white/70 p-3 text-xs text-slate-700">
                         <span className="font-semibold">Seller note:</span> {selectedReq.seller_note}
                       </div>
                     )}
 
-                    <div className="mt-4 space-y-3">
+                    <form
+                      className="mt-6 space-y-5"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        handleSave3dRequest();
+                      }}
+                    >
                       <div>
                         <label className="block text-xs font-semibold text-slate-700">Request Status</label>
                         <select
@@ -1076,7 +2333,7 @@ export default function AdminPortal() {
                         <label className="block text-xs font-semibold text-slate-700">
                           Completed 3D Model (.glb)
                         </label>
-                        <label className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-xs font-medium text-slate-700 hover:border-blue-400">
+                        <label className="seller-upload-control mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-full border border-dashed border-slate-400 px-4 py-4 text-sm text-slate-600">
                           {uploadingGlb ? (
                             <Loader2 size={15} className="animate-spin text-blue-600" />
                           ) : (
@@ -1092,45 +2349,95 @@ export default function AdminPortal() {
                           />
                         </label>
                         {reqForm.model_url && (
-                          <p className="mt-1 truncate text-xs text-emerald-700">
-                            Attached: {reqForm.model_url}
-                          </p>
+                          <>
+                            <p className="mt-1 truncate text-xs text-emerald-700">
+                              Attached: {reqForm.model_url}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setHotspotEditorOpen(true)}
+                              className="mt-3 rounded-full border border-slate-900 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-900"
+                            >
+                              Review clickable points ({reqForm.model_hotspots.length})
+                            </button>
+                            <p className="mt-2 text-xs leading-5 text-slate-500">
+                              Points are generated from the GLB meshes. Review and describe them before publishing.
+                            </p>
+                          </>
                         )}
                       </div>
 
                       <div>
                         <label className="block text-xs font-semibold text-slate-700">Admin Note</label>
                         <textarea
-                          rows={2}
+                          rows={3}
                           value={reqForm.admin_note}
                           onChange={(e) => setReqForm({ ...reqForm, admin_note: e.target.value })}
                           placeholder="Notes for seller or reason if declined..."
-                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none focus:border-blue-500"
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                         />
                       </div>
 
-                      <div className="flex flex-wrap gap-2 pt-2">
+                      <div className="flex flex-col-reverse gap-3 pt-3 sm:flex-row sm:justify-center">
                         <button
                           type="button"
-                          disabled={savingReq}
-                          onClick={() => handleSave3dRequest()}
-                          className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+                          disabled={savingReq || uploadingGlb}
+                          onClick={() => {
+                            setHotspotEditorOpen(false);
+                            setSelectedReq(null);
+                          }}
+                          className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-60 sm:flex-1"
                         >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingReq || uploadingGlb}
+                          className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-60 sm:flex-1"
+                        >
+                          {savingReq && <Loader2 size={14} className="mr-2 inline animate-spin" />}
                           {savingReq ? "Saving..." : "Save Update"}
                         </button>
                         <button
                           type="button"
-                          disabled={savingReq || !reqForm.model_url}
+                          disabled={
+                            savingReq ||
+                            uploadingGlb ||
+                            !reqForm.model_url ||
+                            !reqForm.model_hotspots.length ||
+                            reqForm.model_hotspots.some(
+                              (hotspot) => !hotspot.title?.trim() || !hotspot.description?.trim()
+                            )
+                          }
                           onClick={() => handleSave3dRequest("ready")}
-                          className="flex-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                          className="w-full rounded-full border border-slate-900 px-5 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-900 disabled:opacity-50 sm:flex-1"
                         >
                           Mark Ready & Publish
                         </button>
                       </div>
+                    </form>
                     </div>
-                  </aside>
+                  </div>
                 )}
-              </div>
+                {hotspotEditorOpen && reqForm.model_url && (
+                  <HotspotEditor
+                    model3d={reqForm.model_url}
+                    hotspots={reqForm.model_hotspots}
+                    productSummary={selectedReq.product_summary || ""}
+                    onClose={() => {
+                      setHotspotEditorOpen(false);
+                      showToast("3D feature edits discarded.", "info");
+                    }}
+                    onSave={(model_hotspots) => {
+                      setReqForm((current) => ({ ...current, model_hotspots }));
+                      setHotspotEditorOpen(false);
+                      showToast(
+                        "3D features saved to the request form. Save the request or publish it to persist these changes.",
+                        "success"
+                      );
+                    }}
+                  />
+                )}
             </div>
           )}
 
@@ -1138,50 +2445,37 @@ export default function AdminPortal() {
           {section === "orders" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                <div className="relative min-w-[200px] flex-1">
-                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <div className="admin-search-wrapper relative w-full max-w-[320px]">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="search"
                     value={orderSearch}
                     onChange={(e) => setOrderSearch(e.target.value)}
                     placeholder="Search orders by ID or customer..."
-                    className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+                    className="admin-search-control w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
-                <select
-                  value={orderStatus}
-                  onChange={(e) => setOrderStatus(e.target.value)}
-                  aria-label="Filter orders by status"
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
-                >
-                  <option value="all">All statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="processing">Processing</option>
-                  <option value="shipped">Shipped</option>
-                  <option value="delivered">Delivered</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
               </div>
 
-              <div className="grid gap-4 lg:grid-cols-12">
-                <div className={`${selectedOrder ? "lg:col-span-8" : "lg:col-span-12"} overflow-hidden rounded-xl border border-slate-200 bg-white`}>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+              <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                  <HorizontalTableScroll title="Orders">
+                    <table className="w-full min-w-[1120px] text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
                           <th className="px-4 py-3">Order</th>
                           <th className="px-4 py-3">Customer</th>
+                          <th className="px-4 py-3">Items / store</th>
                           <th className="px-4 py-3">Status</th>
                           <th className="px-4 py-3">Payment</th>
                           <th className="px-4 py-3">Total</th>
                           <th className="px-4 py-3">Date</th>
+                          <th className="px-4 py-3">Time</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {filteredOrders.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                            <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                               No matching orders.
                             </td>
                           </tr>
@@ -1189,164 +2483,1117 @@ export default function AdminPortal() {
                           filteredOrders.map((o) => (
                             <tr
                               key={o.id}
-                              onClick={() => setSelectedOrder(o)}
-                              className={`cursor-pointer hover:bg-slate-50 ${
-                                selectedOrder?.id === o.id ? "bg-blue-50/60" : ""
+                              onClick={() => {
+                                setSelectedOrder(o);
+                              }}
+                              className={`cursor-pointer hover:bg-[#fff8ef] ${
+                                selectedOrder?.id === o.id ? "bg-[#fff1e0]" : ""
                               }`}
                             >
                               <td className="px-4 py-3 font-semibold text-slate-900">#{o.id}</td>
                               <td className="px-4 py-3 text-slate-700">{o.customer_name || o.ship_receiver_name}</td>
-                              <td className="px-4 py-3">
-                                <StatusBadge value={o.status} />
+                              <td className="max-w-[260px] px-4 py-3 text-xs text-slate-600">
+                                {(o.items || []).map((item) => `${item.product_name} · ${item.seller_name}`).join(", ") || "—"}
                               </td>
-                              <td className="px-4 py-3">
-                                <StatusBadge value={o.payment_status} />
+                              <td className="min-w-[160px] px-4 py-3" onClick={(event) => event.stopPropagation()}>
+                                {(() => {
+                                  const options = getOrderStatusOptions(o);
+                                  const key = `${o.id}:status`;
+                                  return (
+                                    <select
+                                      aria-label={`Order #${o.id} status`}
+                                      title={o.status === "cancelled" ? "Cancelled orders cannot be reopened." : undefined}
+                                      value={o.status}
+                                      disabled={Boolean(savingOrderFields[key]) || options.length < 2}
+                                      onClick={(event) => event.stopPropagation()}
+                                      onChange={(event) => updateOrderField(o, "status", event.target.value)}
+                                      className={`admin-order-inline-select w-full ${getStatusToneClass(o.status)}`}
+                                    >
+                                      {options.map((option) => (
+                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                      ))}
+                                    </select>
+                                  );
+                                })()}
+                              </td>
+                              <td className="min-w-[150px] px-4 py-3" onClick={(event) => event.stopPropagation()}>
+                                {o.payment_method === "cash_on_delivery" ? (
+                                  (() => {
+                                    const options = getCodPaymentOptions(o);
+                                    const key = `${o.id}:payment_status`;
+                                    return (
+                                      <select
+                                        aria-label={`Order #${o.id} COD payment status`}
+                                        title={options.length < 2 && o.payment_status === "pending"
+                                          ? o.status === "cancelled"
+                                            ? "Payment status cannot be changed after an order is cancelled."
+                                            : "COD is marked collected after delivery confirmation and PIN verification."
+                                          : undefined}
+                                        value={o.payment_status}
+                                        disabled={Boolean(savingOrderFields[key]) || options.length < 2}
+                                        onClick={(event) => event.stopPropagation()}
+                                        onChange={(event) => updateOrderField(o, "payment_status", event.target.value)}
+                                        className={`admin-order-inline-select w-full ${getStatusToneClass(o.payment_status)}`}
+                                      >
+                                        {options.map((option) => (
+                                          <option key={option.value} value={option.value}>{option.label}</option>
+                                        ))}
+                                      </select>
+                                    );
+                                  })()
+                                ) : (
+                                  <StatusBadge value={o.payment_status} />
+                                )}
                               </td>
                               <td className="px-4 py-3 font-medium text-slate-900">{money(o.total)}</td>
-                              <td className="px-4 py-3 text-xs text-slate-500">{formatDate(o.created_at)}</td>
+                              <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatDate(o.created_at)}</td>
+                              <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatTime(o.created_at)}</td>
                             </tr>
                           ))
                         )}
                       </tbody>
                     </table>
-                  </div>
-                </div>
-
-                {selectedOrder && (
-                  <aside className="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-5">
-                    <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                      <div>
-                        <h3 className="font-bold text-slate-900">Order #{selectedOrder.id}</h3>
-                        <p className="text-xs text-slate-500">{formatDate(selectedOrder.created_at)}</p>
-                      </div>
+                  </HorizontalTableScroll>
+              </div>
+              {selectedOrder && (
+                <div
+                  className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                  onClick={() => setSelectedOrder(null)}
+                >
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="admin-order-detail-title"
+                    className="seller-add-modal portal-dialog-panel w-full max-w-[640px] p-4 sm:p-5"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="relative border-b border-slate-200 pb-4 text-center">
+                      <span className="t-label">BuyWise</span>
+                      <h3 id="admin-order-detail-title" className="mt-3 text-2xl font-light text-[#131921]">
+                        Order #{selectedOrder.id}
+                      </h3>
+                      <p className="mt-1 text-sm text-slate-500">{formatDate(selectedOrder.created_at)}</p>
                       <button
                         type="button"
                         onClick={() => setSelectedOrder(null)}
                         aria-label="Close order detail"
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100"
+                        className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5"
                       >
-                        <X size={16} />
+                        <X size={18} />
                       </button>
                     </div>
 
-                    <div className="mt-4 space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Receiver</span>
-                        <span>{selectedOrder.ship_receiver_name}</span>
+                    <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Receiver</dt>
+                        <dd className="mt-1 break-words text-[#131921]">{selectedOrder.ship_receiver_name || "—"}</dd>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Phone</span>
-                        <span>{selectedOrder.ship_phone}</span>
+                      <div className="min-w-0">
+                        <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Phone</dt>
+                        <dd className="mt-1 break-words text-[#131921]">{selectedOrder.ship_phone || "—"}</dd>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Total</span>
-                        <span className="font-semibold">{money(selectedOrder.total)}</span>
+                      <div className="min-w-0 sm:col-span-2">
+                        <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Delivery address</dt>
+                        <dd className="mt-1 break-words leading-6 text-[#131921]">{selectedOrder.ship_address || "—"}</dd>
                       </div>
-                    </div>
+                    </dl>
 
-                    <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700">Order Status</label>
-                        <select
-                          value={selectedOrder.status}
-                          onChange={async (e) => {
-                            const status = e.target.value;
-                            try {
-                              await api(`/api/admin/orders/${selectedOrder.id}/status`, {
-                                method: "PATCH",
-                                body: JSON.stringify({ status }),
-                              });
-                              showToast("Order status updated.", "success");
-                              setSelectedOrder((prev) => (prev ? { ...prev, status } : null));
-                              await loadCore();
-                            } catch (err) {
-                              showToast(err.message, "error");
-                            }
-                          }}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="confirmed">Confirmed</option>
-                          <option value="processing">Processing</option>
-                          <option value="shipped">Shipped</option>
-                          <option value="delivered">Delivered</option>
-                          <option value="cancelled">Cancelled</option>
-                        </select>
+                    <section className="mt-5 border-t border-slate-200 pt-4">
+                      <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Items</h4>
+                      {(selectedOrder.items || []).length === 0 ? (
+                        <p className="mt-3 text-sm text-slate-500">No items listed.</p>
+                      ) : (
+                        <ul className="mt-2 divide-y divide-slate-200">
+                          {(selectedOrder.items || []).map((item, index) => (
+                            <li
+                              key={item.id || item.product_id || `${selectedOrder.id}-${index}`}
+                              className="flex min-w-0 items-start justify-between gap-4 py-3 text-sm"
+                            >
+                              <div className="min-w-0">
+                                <p className="break-words font-medium text-[#131921]">{item.product_name || "Product"}</p>
+                                <p className="mt-1 break-words text-xs text-slate-500">{item.seller_name || "BuyWise"}</p>
+                              </div>
+                              <span className="shrink-0 text-right text-slate-700">Qty {item.quantity ?? 0}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <div className="flex justify-between border-t border-slate-200 pt-3 text-sm">
+                        <span className="font-medium text-slate-600">Total</span>
+                        <span className="font-semibold text-[#131921]">{money(selectedOrder.total)}</span>
                       </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700">Payment Status</label>
-                        <select
-                          value={selectedOrder.payment_status}
-                          onChange={async (e) => {
-                            const payment_status = e.target.value;
-                            try {
-                              await api(`/api/admin/orders/${selectedOrder.id}/payment-status`, {
-                                method: "PATCH",
-                                body: JSON.stringify({ payment_status }),
-                              });
-                              showToast("Payment status updated.", "success");
-                              setSelectedOrder((prev) => (prev ? { ...prev, payment_status } : null));
-                              await loadCore();
-                            } catch (err) {
-                              showToast(err.message, "error");
-                            }
-                          }}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                        >
-                          <option value="pending">Pending</option>
-                          <option value="paid">Paid</option>
-                          <option value="failed">Failed</option>
-                        </select>
-                      </div>
-                    </div>
-                  </aside>
-                )}
+                    </section>
+
+                    <section className="mt-5 border-t border-slate-200 pt-4">
+                      <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">Order activity and tracking history</h4>
+                      {(selectedOrder.status_history || []).length === 0 ? (
+                        <p className="mt-2 text-sm text-slate-500">No status updates recorded.</p>
+                      ) : (
+                        <ol className="mt-2 space-y-2">
+                          {[...selectedOrder.status_history].reverse().map((event) => (
+                            <li key={event.id} className="rounded-lg border border-slate-200 bg-white p-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <StatusBadge value={event.status} />
+                                <time className="text-xs text-slate-500">{formatDateTime(event.created_at)}</time>
+                              </div>
+                              {event.product_name && <p className="mt-2 text-xs text-slate-600">Item: {event.product_name}</p>}
+                              {event.note && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{event.note}</p>}
+                              {event.changed_by && <p className="mt-1 text-xs text-slate-500">Updated by {event.changed_by}</p>}
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </section>
+
+                    {selectedOrder.payment_method === "cash_on_delivery" && (
+                      <section className="mt-5 border-t border-slate-200 pt-4">
+                        <h4 className="text-xs font-medium uppercase tracking-wide text-slate-500">COD handoff checks</h4>
+                        <ul className="mt-2 divide-y divide-slate-200">
+                          {(selectedOrder.items || []).map((item) => (
+                            <li key={item.id} className="py-3 text-sm">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="font-medium text-[#131921]">{item.product_name}</p>
+                                <div className="flex flex-wrap items-center justify-end gap-2">
+                                  <StatusBadge value={item.status} />
+                                  {Number(item.cod_failed_attempts) >= 3 && <StatusBadge value="cod_pin_attempts_exhausted" />}
+                                </div>
+                              </div>
+                              <div className="mt-2 grid gap-1 text-xs text-slate-600 sm:grid-cols-2">
+                                <p>Delivery PIN verified: {formatDateTime(item.cod_driver_confirmed_at)}</p>
+                                <p>Delivery staff ID: {item.cod_driver_confirmed_by || "—"}</p>
+                                <p>PIN expiry: {formatDateTime(item.cod_code_expires_at)}</p>
+                                <p>Incorrect PIN attempts: {item.cod_failed_attempts ?? "—"}</p>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 text-xs text-slate-500">
+                          PIN values are not visible to admins. Delivery confirmation records the driver’s handoff and cash-collection attestation; it does not prove courier remittance to the seller.
+                        </p>
+                      </section>
+                    )}
+
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {section === "receipts" && (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-4">
+                <div>
+                  <h2 className="text-2xl font-light text-[#131921]">COD receipt ledger</h2>
+                  <p className="mt-1 text-sm text-slate-500">All COD items, delivery staff IDs, timestamps, and failed attempts. PIN values are never displayed.</p>
+                </div>
+                <button type="button" onClick={loadCodReceipts} className="rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold text-[#131921] hover:bg-slate-50">Refresh receipts</button>
               </div>
+              {codReceiptsError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{codReceiptsError}</p>}
+              {codReceipts.length === 0 && !codReceiptsError ? (
+                <p className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No COD receipts found.</p>
+              ) : (
+                <div className="space-y-3">
+                  {codReceipts.map((receipt) => (
+                    <article key={receipt.order_item_id} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-[#131921]">Order #{receipt.order_id} · {receipt.product_name}</p>
+                          <p className="mt-1 text-xs text-slate-500">{receipt.customer_name} · {receipt.customer_email} · Seller: {receipt.seller_name}</p>
+                          <p className="mt-1 text-xs text-slate-500">Order placed {formatDateTime(receipt.order_created_at)} · item delivered/status: {String(receipt.item_status || "unknown").replace(/_/g, " ")}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-semibold text-[#131921]">{money(receipt.line_total)}</p>
+                          <StatusBadge value={receipt.payment_status} />
+                        </div>
+                      </div>
+                      <div className="mt-4 grid gap-2 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                        <p className="text-slate-600">PIN expiry: <strong>{formatDateTime(receipt.code_expires_at)}</strong></p>
+                        <p className="text-slate-600">PIN issued: <strong>{formatDateTime(receipt.code_issued_at)}</strong></p>
+                        <p className="text-slate-600">Failed PIN attempts: <strong>{receipt.failed_attempts ?? "—"}</strong></p>
+                        <p className="text-slate-600">Delivery PIN verified: <strong>{formatDateTime(receipt.driver_confirmed_at)}</strong></p>
+                        <p className="text-slate-600">Confirmed by delivery staff: <strong>{receipt.driver_confirmed_by || "—"}</strong></p>
+                        <p className="text-slate-600">Order total: <strong>{money(receipt.order_total)}</strong></p>
+                      </div>
+                      {Number(receipt.failed_attempts) >= 3 && (
+                        <div className="mt-3"><StatusBadge value="cod_pin_attempts_exhausted" /></div>
+                      )}
+                      {receipt.handoff_history?.length > 0 && (
+                        <ol className="mt-3 space-y-1 border-t border-slate-100 pt-3">
+                          {receipt.handoff_history.map((event, index) => (
+                            <li key={`${event.status}-${event.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
+                              <span><strong className="font-medium text-slate-700">{String(event.status).replace(/_/g, " ")}</strong> · {event.note}{event.actor ? ` · ${event.actor}` : ""}</span>
+                              <time>{formatDateTime(event.created_at)}</time>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {section === "reports" && (
+            <div className="space-y-4">
+              <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                <HorizontalTableScroll title="Seller applications awaiting review">
+                  <table className="w-full min-w-[880px] text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Applicant</th>
+                        <th className="px-4 py-3">Store</th>
+                        <th className="px-4 py-3">Contact</th>
+                        <th className="px-4 py-3">Submitted</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Request</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {sellerApplications.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-7 text-center text-slate-500">
+                            No seller applications need review.
+                          </td>
+                        </tr>
+                      ) : sellerApplications.map((application) => (
+                        <tr
+                          key={application.id}
+                          className="cursor-pointer hover:bg-[#fff8ef]"
+                          onClick={() => setSelectedSellerApplication(application)}
+                        >
+                          <td className="px-4 py-3">
+                            <p className="font-medium text-slate-800">{application.applicant_name || application.username}</p>
+                            <p className="text-xs text-slate-500">{application.user_email || "No email provided"}</p>
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">{application.store_name}</td>
+                          <td className="px-4 py-3 text-xs text-slate-600">
+                            {application.contact_email || "—"}
+                            <br />
+                            {application.contact_phone || "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatDate(application.created_at)}</td>
+                          <td className="px-4 py-3"><StatusBadge value={application.status} /></td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedSellerApplication(application);
+                              }}
+                              className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#131921] hover:bg-slate-50"
+                            >
+                              Review
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </HorizontalTableScroll>
+              </section>
+
+              {reportsError && <p className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{reportsError}</p>}
+              <section className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="admin-search-wrapper relative w-full max-w-[320px]">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={reportSearch}
+                      onChange={(event) => setReportSearch(event.target.value)}
+                      aria-label="Search reports"
+                      placeholder="Search reports by reporter, order, or issue..."
+                      className="admin-search-control w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadReports}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Refresh reports
+                  </button>
+              </section>
+              <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+              <HorizontalTableScroll title="Reports and order issues">
+                <table className="w-full min-w-[1400px] text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Time</th>
+                      <th className="px-4 py-2.5">Reported by</th>
+                      <th className="px-4 py-2.5">Order / target</th>
+                      <th className="px-4 py-2.5">Reason</th>
+                      <th className="px-4 py-2.5">Message</th>
+                      <th className="px-4 py-2.5">Order status</th>
+                      <th className="px-4 py-2.5">Report status</th>
+                      <th className="px-4 py-2.5">Contact</th>
+                      <th className="px-4 py-2.5">Admin action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredReports.length === 0 ? (
+                      <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                        {reports.length === 0 ? "No reports received." : "No reports match your search."}
+                      </td></tr>
+                    ) : filteredReports.map((report) => {
+                      const reportStatus = reportStatuses[report.id] || report.status || "open";
+                      const resolutionNote = reportResolutionNotes[report.id] ?? report.resolution_note ?? "";
+                      const isCancellationRequest =
+                        report.reason === "Order cancellation request" && report.target_type === "order";
+                      const cancellationRequestClosed =
+                        isCancellationRequest && ["resolved", "dismissed"].includes(report.status);
+                      const closingNeedsNote = ["resolved", "dismissed"].includes(reportStatus);
+                      return (
+                      <tr key={report.id} className="align-top hover:bg-[#fff8ef]">
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatDate(report.created_at)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatTime(report.created_at)}</td>
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-slate-800">
+                            {report.source === "system" ? "BuyWise delivery monitor" : report.reporter_name || report.reporter_username || "Anonymous"}
+                          </p>
+                          <p className="text-xs text-slate-500">{report.reporter_email || "No email provided"}</p>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">
+                          <p>{report.target_type === "order" ? `Order #${report.target_id}` : report.title || report.target_type}</p>
+                          <p className="text-xs text-slate-500">{report.target_type}{report.target_id ? ` #${report.target_id}` : ""}</p>
+                          {report.order_products && <p className="mt-1 text-xs text-slate-500">{report.order_products}</p>}
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">{report.reason || "—"}</td>
+                        <td className="max-w-[360px] whitespace-normal px-4 py-3 text-slate-600">{report.description || report.reason || "—"}</td>
+                        <td className="px-4 py-3 text-slate-700">
+                          {report.order_status ? <StatusBadge value={report.order_status} /> : "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge value={report.status || "open"} />
+                          {report.resolution_note && <p className="mt-1 max-w-[220px] whitespace-normal text-xs text-slate-500">{report.resolution_note}</p>}
+                        </td>
+                        <td className="px-4 py-3">
+                          {report.reporter_email ? (
+                            <a
+                              href={`mailto:${encodeURIComponent(report.reporter_email)}?subject=${encodeURIComponent(`BuyWise report ${report.id}`)}`}
+                              className="inline-flex items-center gap-1.5 rounded border border-slate-300 px-2.5 py-1 text-xs font-semibold text-[#131921] hover:bg-slate-50"
+                            >
+                              <Mail size={13} /> Email
+                            </a>
+                          ) : "—"}
+                        </td>
+                        <td className="min-w-[260px] px-4 py-3">
+                          <select
+                            value={reportStatus}
+                            aria-label={`Set status for report ${report.id}`}
+                            disabled={cancellationRequestClosed}
+                            onChange={(event) => setReportStatuses((current) => ({ ...current, [report.id]: event.target.value }))}
+                            className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700"
+                          >
+                            {isCancellationRequest ? (
+                              <>
+                                <option value="open">Awaiting review</option>
+                                <option value="investigating">Investigating</option>
+                                <option value="resolved">Approve cancellation</option>
+                                <option value="dismissed">Decline request</option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="open">Open</option>
+                                <option value="investigating">Investigating</option>
+                                <option value="resolved">Resolved</option>
+                                <option value="dismissed">Dismissed</option>
+                              </>
+                            )}
+                          </select>
+                          <input
+                            value={resolutionNote}
+                            maxLength={500}
+                            aria-label={`Resolution note for report ${report.id}`}
+                            onChange={(event) => setReportResolutionNotes((current) => ({ ...current, [report.id]: event.target.value }))}
+                            placeholder={closingNeedsNote ? (isCancellationRequest ? "Required decision note" : "Required to close") : "Optional admin note"}
+                            className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={cancellationRequestClosed || reportSavingId === report.id || (closingNeedsNote && !String(resolutionNote).trim())}
+                            onClick={() => updateReport(report)}
+                            className="mt-1 rounded-full bg-[#131921] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                          >
+                            {reportSavingId === report.id
+                              ? "Saving..."
+                              : isCancellationRequest && reportStatus === "resolved"
+                                ? "Approve request"
+                                : isCancellationRequest && reportStatus === "dismissed"
+                                  ? "Decline request"
+                                  : "Save action"}
+                          </button>
+                        </td>
+                      </tr>
+                    );})}
+                  </tbody>
+                </table>
+              </HorizontalTableScroll>
+              </section>
+              {selectedSellerApplication && (
+                <div
+                  className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                  onClick={() => setSelectedSellerApplication(null)}
+                >
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="seller-application-title"
+                    className="portal-dialog-panel w-full max-w-3xl overflow-y-auto p-5 sm:p-7"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+                      <div>
+                        <span className="t-label">BuyWise</span>
+                        <h3 id="seller-application-title" className="mt-2 text-2xl font-light text-[#131921]">
+                          Seller application
+                        </h3>
+                        <p className="mt-1 text-sm text-slate-500">{sellerApplicationDetails.store_name}</p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Close seller application"
+                        onClick={() => setSelectedSellerApplication(null)}
+                        className="rounded-full border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                    <div className="grid gap-x-8 gap-y-5 py-5 text-sm sm:grid-cols-2">
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Applicant</p>
+                        <p className="mt-1 font-medium text-[#131921]">{sellerApplicationDetails.applicant_name || sellerApplicationDetails.username}</p>
+                        <p className="mt-1 break-all text-slate-600">{sellerApplicationDetails.user_email || "—"}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Phone</p>
+                        <p className="mt-1 text-[#131921]">{sellerApplicationDetails.applicant_phone || "—"}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Store name</p>
+                        <p className="mt-1 text-[#131921]">{sellerApplicationDetails.store_name}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Application date</p>
+                        <p className="mt-1 text-[#131921]">{formatDateTime(sellerApplicationDetails.created_at)}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Store contact</p>
+                        <p className="mt-1 break-all text-[#131921]">{sellerApplicationDetails.contact_email || "—"}</p>
+                        <p className="mt-1 text-[#131921]">{sellerApplicationDetails.contact_phone || "—"}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Business address</p>
+                        <p className="mt-1 whitespace-pre-wrap text-[#131921]">{sellerApplicationDetails.business_address || "—"}</p>
+                      </div>
+                      {sellerApplicationDetails.store_description && (
+                        <div className="sm:col-span-2">
+                          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Store description</p>
+                          <p className="mt-1 whitespace-pre-wrap text-[#131921]">{sellerApplicationDetails.store_description}</p>
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => reviewSellerApplication(selectedSellerApplication, "approve")}
+                        className="dashboard-action-button w-full"
+                      >
+                        Approve seller
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSellerApplication(null);
+                          setConfirmState({
+                            title: `Reject seller application for ${selectedSellerApplication.store_name}?`,
+                            requireReason: true,
+                            onConfirm: (reason) => reviewSellerApplication(selectedSellerApplication, "reject", reason),
+                          });
+                        }}
+                        className="w-full rounded-full border border-red-300 bg-transparent px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FFA41C]"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>
       )}
 
+      {activityReportOpen && (
+        <div
+          className="portal-dialog-backdrop fixed inset-0 z-[75] flex items-center justify-center overflow-y-auto p-3 sm:p-5"
+          onClick={() => setActivityReportOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="activity-report-title"
+            className="seller-add-modal portal-dialog-panel portal-dialog-panel--form my-auto w-full max-w-[1100px] overflow-y-auto p-5 sm:p-7"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="relative flex items-center gap-4 border-b border-slate-200 pb-5 pr-10">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#f2e8d8] text-[#131921]">
+                <FileText size={21} strokeWidth={1.8} />
+              </span>
+              <div>
+                <span className="t-label">Log</span>
+                <h2 id="activity-report-title" className="mt-1 text-xl font-semibold text-[#131921]">
+                  Activity report
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivityReportOpen(false)}
+                aria-label="Close activity report"
+                className="absolute right-0 top-0 rounded-full p-2 text-slate-500 transition-colors hover:bg-black/5 hover:text-[#131921]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <div className="admin-search-wrapper relative w-full sm:max-w-[300px]">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={activityReportSearch}
+                  onChange={(event) => setActivityReportSearch(event.target.value)}
+                  aria-label="Search activity report"
+                  placeholder="Search by user, action, item, or details..."
+                  className="w-full rounded-full border border-slate-300 bg-white py-2 pl-9 pr-4 text-sm outline-none focus:border-[#FFA41C]"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={filteredActivityReportRows.length === 0}
+                  onClick={() => downloadActivityReport("txt")}
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[#131921] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Download size={14} />
+                  Download TXT
+                </button>
+                <button
+                  type="button"
+                  disabled={filteredActivityReportRows.length === 0}
+                  onClick={() => downloadActivityReport("pdf")}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#131921] px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-white hover:bg-[#263342] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FileText size={14} />
+                  Save as PDF
+                </button>
+              </div>
+              <p className="ml-auto whitespace-nowrap text-sm text-slate-500" aria-live="polite">
+                {filteredActivityReportRows.length} {filteredActivityReportRows.length === 1 ? "record" : "records"}
+              </p>
+            </div>
+
+            <div className="activity-history-scroll mt-4 max-h-[55vh] overflow-auto rounded-lg border border-slate-200">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Date / time</th>
+                    <th className="px-4 py-3">Actor</th>
+                    <th className="px-4 py-3">Action</th>
+                    <th className="px-4 py-3">Item</th>
+                    <th className="px-4 py-3">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredActivityReportRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
+                        {activityRows.length === 0 ? "No activity recorded yet." : "No activity matches your search."}
+                      </td>
+                    </tr>
+                  ) : filteredActivityReportRows.map((item) => (
+                    <tr key={item.id} className="align-top odd:bg-white even:bg-slate-50/50">
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-500">{formatDateTime(item.createdAt)}</td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-slate-800">{item.actor}</p>
+                        <p className="mt-0.5 text-xs capitalize text-slate-500">{item.actorRole}</p>
+                      </td>
+                      <td className="px-4 py-3 font-medium capitalize text-slate-800">{formatStatusLabel(item.action)}</td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {item.entityType ? `${item.entityType}${item.entityId ? ` #${item.entityId}` : ""}` : "—"}
+                        {item.reason && <p className="mt-1 text-xs text-slate-500">Reason: {item.reason}</p>}
+                      </td>
+                      <td className="max-w-[300px] whitespace-normal break-words px-4 py-3 text-slate-600">
+                        {item.details ? formatActivityDetailValue(item.details) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+      {activityHistoryActor && (
+        <div
+          className="portal-dialog-backdrop fixed inset-0 z-[65] flex items-center justify-center overflow-y-auto p-3 sm:p-5"
+          onClick={() => setActivityHistoryActor("")}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Activity log for ${activityHistoryActor}`}
+            className="seller-add-modal portal-dialog-panel portal-dialog-panel--form my-auto w-full max-w-[820px] overflow-y-auto p-5 sm:p-7"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="relative flex items-center gap-4 border-b border-slate-200 pb-5 pr-10 text-left">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#f2e8d8] text-[#131921]">
+                <UserRound size={21} strokeWidth={1.8} />
+              </span>
+              <div className="min-w-0">
+                <span className="t-label">Log</span>
+                <p className="mt-1 truncate text-xl font-semibold text-[#131921]">{activityHistoryActor}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivityHistoryActor("")}
+                aria-label="Close activity history"
+                className="absolute right-0 top-0 rounded-full p-2 text-slate-500 transition-colors hover:bg-black/5 hover:text-[#131921]"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="activity-history-scroll mt-6 max-h-[70vh] space-y-5 overflow-y-auto pr-1">
+              {actorHistoryRows.length === 0 ? (
+                <p className="py-8 text-center text-base text-slate-500">No history is available for this account.</p>
+              ) : actorHistoryRows.map((item) => (
+                <article key={item.id} className="grid gap-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 md:grid-cols-[minmax(0,1fr)_220px] md:gap-7">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium uppercase tracking-wide text-slate-500">{item.source} · {item.actorRole}</p>
+                    <p className="mt-3 text-lg font-semibold capitalize text-[#131921]">
+                      {String(item.action || "Activity").replaceAll("_", " ")}
+                    </p>
+                    <p className="mt-2 text-base text-slate-600">
+                      {item.entityType ? `${item.entityType}${item.entityId ? ` #${item.entityId}` : ""}` : "No related item"}
+                    </p>
+                    {item.reason && <p className="mt-3 break-words text-base text-slate-700"><span className="font-semibold">Reason:</span> {item.reason}</p>}
+                    {item.details && (
+                      <dl className="mt-4 grid gap-x-6 gap-y-3 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-2">
+                        {(typeof item.details === "object" && !Array.isArray(item.details)
+                          ? Object.entries(item.details)
+                          : [["Details", item.details]]
+                        ).map(([key, value]) => (
+                          <div key={key} className="min-w-0">
+                            <dt className="font-semibold text-slate-600">{formatStatusLabel(key)}</dt>
+                            <dd className="mt-1 break-words text-slate-700">{formatActivityDetailValue(value)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-sm md:grid-cols-1 md:content-start md:gap-5 md:border-l md:border-t-0 md:pl-6 md:pt-1">
+                    <div>
+                      <p className="font-semibold text-slate-600">Date</p>
+                      <p className="mt-1 text-slate-500">{formatDate(item.createdAt)}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-slate-600">Time</p>
+                      <p className="mt-1 text-slate-500">{formatTime(item.createdAt)}</p>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {accountDialog && (
+        <div
+          className="portal-dialog-backdrop fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto p-3 sm:p-5"
+          onClick={closeAccountDialog}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-account-dialog-title"
+            className="seller-add-modal portal-dialog-panel portal-dialog-panel--form my-auto w-full max-w-[480px] overflow-y-auto p-4 sm:p-5"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="relative border-b border-slate-200 pb-4 text-center">
+              <span className="t-label">BuyWise</span>
+              <h3 id="admin-account-dialog-title" className="mt-3 text-2xl font-light text-[#131921]">
+                {accountDialog === "reset"
+                  ? "Update account password"
+                  : `Create ${formatStatusLabel(accountDialog)} account`}
+              </h3>
+              <button
+                type="button"
+                onClick={closeAccountDialog}
+                disabled={accountSaving || resetSaving || resetSearching}
+                aria-label="Close account dialog"
+                className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5 disabled:opacity-50"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {accountDialog === "reset" ? (
+              <div className="mt-5 space-y-5">
+                <p className="text-sm leading-6 text-slate-600">
+                  Search using the account&apos;s exact email address or phone number. Enter either one.
+                </p>
+                <form onSubmit={handlePasswordResetSearch} className="space-y-4">
+                  <label className="text-sm font-medium text-slate-700">
+                    Email or phone number
+                    <input
+                      type="text"
+                      value={resetLookup}
+                      onChange={(event) => {
+                        setResetLookup(event.target.value);
+                        setResetUser(null);
+                        setAccountError("");
+                      }}
+                      autoCapitalize="none"
+                      placeholder="you@example.com or 98XXXXXXXX"
+                      className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                    />
+                  </label>
+                  <div className="flex justify-center">
+                    <button type="submit" className="dashboard-action-button w-full max-w-[240px] min-h-0 py-1.5 text-xs" disabled={resetSearching}>
+                      {resetSearching ? "Searching..." : "Search"}
+                    </button>
+                  </div>
+                </form>
+
+                {resetUser && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                    <p className="font-semibold text-[#131921]">{resetUser.name} <span className="font-normal text-slate-500">({resetUser.username})</span></p>
+                    <p className="mt-1 text-slate-600">{formatStatusLabel(resetUser.role)} · {resetUser.email || resetUser.phone || "No contact details"}</p>
+                  </div>
+                )}
+
+                {resetUser && (
+                  <form onSubmit={handlePasswordResetSubmit} className="space-y-4">
+                    <div className="space-y-4">
+                      <label className="text-sm font-medium text-slate-700">
+                        New password
+                        <div className="relative mt-1">
+                          <input
+                            type={showResetPassword ? "text" : "password"}
+                            required
+                            minLength={resetUser.role === "delivery" ? 12 : 8}
+                            maxLength={128}
+                            autoComplete="new-password"
+                            value={resetForm.password}
+                            onChange={(event) => setResetForm((form) => ({ ...form, password: event.target.value }))}
+                            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm outline-none focus:border-[#FFA41C]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowResetPassword((visible) => !visible)}
+                            aria-label={showResetPassword ? "Hide password" : "Show password"}
+                            aria-pressed={showResetPassword}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-slate-100"
+                          >
+                            {showResetPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </label>
+                      <label className="text-sm font-medium text-slate-700">
+                        Confirm password
+                        <div className="relative mt-1">
+                          <input
+                            type={showResetConfirmPassword ? "text" : "password"}
+                            required
+                            minLength={resetUser.role === "delivery" ? 12 : 8}
+                            maxLength={128}
+                            autoComplete="new-password"
+                            value={resetForm.confirmPassword}
+                            onChange={(event) => setResetForm((form) => ({ ...form, confirmPassword: event.target.value }))}
+                            className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm outline-none focus:border-[#FFA41C]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowResetConfirmPassword((visible) => !visible)}
+                            aria-label={showResetConfirmPassword ? "Hide password confirmation" : "Show password confirmation"}
+                            aria-pressed={showResetConfirmPassword}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-slate-100"
+                          >
+                            {showResetConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </label>
+                    </div>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Reason for reset
+                      <textarea
+                        required
+                        minLength={5}
+                        maxLength={500}
+                        rows={2}
+                        value={resetForm.reason}
+                        onChange={(event) => setResetForm((form) => ({ ...form, reason: event.target.value }))}
+                        className="mt-1 block w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                      />
+                    </label>
+                    <p className="text-xs leading-5 text-slate-500">
+                      The reset is recorded in the admin audit log. The account owner will be notified; their new password is never emailed.
+                    </p>
+                    <div className="flex flex-col items-center gap-2 pt-1">
+                      <button type="submit" className="dashboard-action-button w-full max-w-[240px] min-h-0 py-1.5 text-xs" disabled={resetSaving}>
+                        {resetSaving ? "Updating password..." : "Reset password"}
+                      </button>
+                      <button type="button" onClick={closeAccountDialog} className="btn-outline h-9 w-full max-w-[240px] px-4 text-xs" disabled={resetSaving}>
+                        Close
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleCreateAccountSubmit} className="mt-5 space-y-4">
+                <p className="text-sm leading-6 text-slate-600">
+                  {accountDialog === "seller"
+                    ? "The Seller ID and password are used to sign in. The store stays pending until admin review."
+                    : accountDialog === "delivery"
+                      ? "Delivery staff use their Delivery ID and password in the delivery portal. Share the password securely."
+                      : accountDialog === "admin"
+                        ? "Admins sign in with their email and password. The Admin ID is an internal account identifier."
+                        : "Create a customer account. The customer will sign in with their email address."}
+                </p>
+                <div className="space-y-4">
+                  <label className="text-sm font-medium text-slate-700">
+                    Full name
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      value={accountForm.name}
+                      onChange={(event) => setAccountForm((form) => ({ ...form, name: event.target.value }))}
+                      autoComplete="name"
+                      className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                    />
+                  </label>
+                  {accountDialog !== "customer" && (
+                    <label className="text-sm font-medium text-slate-700">
+                      {accountDialog === "admin" ? "Admin ID (internal)" : `${formatStatusLabel(accountDialog)} ID`}
+                      <input
+                        required
+                        minLength={3}
+                        maxLength={30}
+                        pattern="[a-z0-9_]+"
+                        autoCapitalize="none"
+                        autoComplete="username"
+                        value={accountForm.username}
+                        onChange={(event) => setAccountForm((form) => ({ ...form, username: event.target.value.toLowerCase() }))}
+                        placeholder={accountDialog === "delivery" ? "demodeliv1" : "account_id"}
+                        className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                      />
+                    </label>
+                  )}
+                  <label className="text-sm font-medium text-slate-700">
+                    Email address
+                    <input
+                      required
+                      type="email"
+                      maxLength={254}
+                      value={accountForm.email}
+                      onChange={(event) => setAccountForm((form) => ({ ...form, email: event.target.value }))}
+                      autoComplete="email"
+                      className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                    />
+                  </label>
+                  <label className="text-sm font-medium text-slate-700">
+                    Phone number{accountDialog === "seller" ? " (required)" : " (optional)"}
+                    <input
+                      type="tel"
+                      required={accountDialog === "seller"}
+                      pattern="[0-9+() -]{7,20}"
+                      value={accountForm.phone}
+                      onChange={(event) => setAccountForm((form) => ({ ...form, phone: event.target.value }))}
+                      autoComplete="tel"
+                      className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                    />
+                  </label>
+                  {accountDialog === "seller" && (
+                    <>
+                      <label className="text-sm font-medium text-slate-700">
+                        Store name
+                        <input
+                          required
+                          minLength={3}
+                          maxLength={120}
+                          value={accountForm.store_name}
+                          onChange={(event) => setAccountForm((form) => ({ ...form, store_name: event.target.value }))}
+                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                        />
+                      </label>
+                      <label className="text-sm font-medium text-slate-700">
+                        Business address
+                        <input
+                          required
+                          minLength={5}
+                          maxLength={250}
+                          value={accountForm.business_address}
+                          onChange={(event) => setAccountForm((form) => ({ ...form, business_address: event.target.value }))}
+                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#FFA41C]"
+                        />
+                      </label>
+                    </>
+                  )}
+                  <label className="text-sm font-medium text-slate-700">
+                    Set password
+                    <div className="relative mt-1">
+                      <input
+                        required
+                        type={showAccountPassword ? "text" : "password"}
+                        minLength={accountDialog === "delivery" ? 12 : 8}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        value={accountForm.password}
+                        onChange={(event) => setAccountForm((form) => ({ ...form, password: event.target.value }))}
+                        className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm outline-none focus:border-[#FFA41C]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAccountPassword((visible) => !visible)}
+                        aria-label={showAccountPassword ? "Hide password" : "Show password"}
+                        aria-pressed={showAccountPassword}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-slate-100"
+                      >
+                        {showAccountPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                    <span className="mt-1 block text-xs font-normal text-slate-500">
+                      This is the password the account will use to sign in.
+                    </span>
+                  </label>
+                  <label className="text-sm font-medium text-slate-700">
+                    Confirm password
+                    <div className="relative mt-1">
+                      <input
+                        required
+                        type={showAccountConfirmPassword ? "text" : "password"}
+                        minLength={accountDialog === "delivery" ? 12 : 8}
+                        maxLength={128}
+                        autoComplete="new-password"
+                        value={accountForm.confirmPassword}
+                        onChange={(event) => setAccountForm((form) => ({ ...form, confirmPassword: event.target.value }))}
+                        className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm outline-none focus:border-[#FFA41C]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAccountConfirmPassword((visible) => !visible)}
+                        aria-label={showAccountConfirmPassword ? "Hide password confirmation" : "Show password confirmation"}
+                        aria-pressed={showAccountConfirmPassword}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-slate-100"
+                      >
+                        {showAccountConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                  </label>
+                </div>
+                {accountError && <p role="alert" className="text-sm text-red-700">{accountError}</p>}
+                <div className="flex flex-col items-center gap-2 pt-2">
+                  <button type="submit" className="dashboard-action-button w-full max-w-[240px] min-h-0 py-1.5 text-xs" disabled={accountSaving}>
+                    {accountSaving ? "Creating account..." : `Create ${formatStatusLabel(accountDialog)} account`}
+                  </button>
+                  <button type="button" onClick={closeAccountDialog} className="btn-outline h-9 w-full max-w-[240px] px-4 text-xs" disabled={accountSaving}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {accountDialog === "reset" && accountError && (
+              <p role="alert" className="mt-4 text-sm text-red-700">{accountError}</p>
+            )}
+            {accountDialog === "reset" && !resetUser && (
+              <div className="mt-4 flex justify-center">
+                <button type="button" onClick={closeAccountDialog} className="btn-outline h-9 w-full max-w-[240px] px-4 text-xs" disabled={resetSaving || resetSearching}>
+                  Close
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Confirmation Dialog */}
       {confirmState && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="portal-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
           onClick={() => setConfirmState(null)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
+            role="alertdialog"
+            aria-modal="true"
+            className="auth-modal-panel auth-bubble-dialog portal-dialog-panel portal-dialog-panel--form w-full max-w-[420px] p-5 sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-base font-bold text-slate-900">{confirmState.title}</h3>
-            {confirmState.requireReason && (
-              <textarea
-                rows={3}
-                value={confirmReason}
-                onChange={(e) => setConfirmReason(e.target.value)}
-                placeholder="Enter reason..."
-                className="mt-3 w-full rounded-lg border border-slate-300 p-2.5 text-sm outline-none focus:border-blue-500"
-              />
-            )}
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="relative text-center">
+              <span className="t-label">BuyWise</span>
+              <h3 className="mt-3 text-xl font-light leading-tight tracking-tight text-slate-900">
+                {confirmState.title}
+              </h3>
               <button
                 type="button"
+                disabled={confirmBusy}
                 onClick={() => {
                   setConfirmState(null);
                   setConfirmReason("");
                 }}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                aria-label="Close confirmation"
+                className="absolute right-0 top-0 rounded-full p-1 text-slate-500 hover:bg-black/5 disabled:opacity-50"
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={confirmBusy}
-                onClick={runConfirmedAction}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-              >
-                {confirmBusy ? "Working..." : "Confirm"}
+                <X size={18} />
               </button>
             </div>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                runConfirmedAction();
+              }}
+              className="mt-5 space-y-4"
+            >
+              {confirmState.requireReason && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Reason</label>
+                  <textarea
+                    rows={3}
+                    value={confirmReason}
+                    onChange={(e) => setConfirmReason(e.target.value)}
+                    placeholder="Enter a reason to send to this user..."
+                    required
+                    className="auth-bubble-textarea mt-2"
+                  />
+                </div>
+              )}
+              <div className="flex flex-col-reverse gap-3 pt-3">
+                <button
+                  type="button"
+                  disabled={confirmBusy}
+                  onClick={() => {
+                    setConfirmState(null);
+                    setConfirmReason("");
+                  }}
+                  className="btn-outline w-full"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={confirmBusy}
+                  className="dashboard-action-button w-full"
+                >
+                  {confirmBusy ? <><Loader2 size={14} className="mr-2 inline animate-spin" />Working...</> : "Confirm"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

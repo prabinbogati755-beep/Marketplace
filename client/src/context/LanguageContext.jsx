@@ -123,6 +123,7 @@ const translations = {
     customLabelAria: "Custom address label",
     changeLocation: "Change location",
     confirmContinue: "Confirm & continue",
+    proceedToCart: "Proceed to your cart",
     saving: "Saving...",
     couldNotSaveAddress: "Could not save address.",
 
@@ -299,6 +300,7 @@ const translations = {
     customLabelAria: "आफ्नै ठेगाना नाम",
     changeLocation: "स्थान परिवर्तन गर्नुहोस्",
     confirmContinue: "पुष्टि गरी अगाडि बढ्नुहोस्",
+    proceedToCart: "आफ्नो कार्टमा जानुहोस्",
     saving: "सुरक्षित गर्दै...",
     couldNotSaveAddress: "ठेगाना सुरक्षित गर्न सकिएन।",
 

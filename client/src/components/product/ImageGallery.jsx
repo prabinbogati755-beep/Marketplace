@@ -30,6 +30,7 @@ function ImageGallery({
   images,
   productId,
   model3d,
+  hotspots,
   imageFolder,
   categoryId,
   children,
@@ -239,7 +240,11 @@ function ImageGallery({
                 </div>
               }
             >
-              <ModelViewer productId={productId} model3d={model3d} />
+              <ModelViewer
+                productId={productId}
+                model3d={model3d}
+                hotspots={hotspots}
+              />
             </ModelErrorBoundary>
           </div>
         </div>

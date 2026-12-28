@@ -24,7 +24,12 @@ async function requireAuth(req, res, next) {
       (rows[0].status === "suspended") &&
       (/^\/api\/seller\/reports(?:\/|$)/.test(requestPath) ||
        /^\/api\/auth\/me(?:\/|$)/.test(requestPath));
-    if (rows[0].status !== "active" && !isSuspendedSellerReadOnlyRequest) {
+    const isSuspendedAccountStatusRequest =
+      rows[0].status === "suspended" &&
+      (/^\/api\/auth\/me(?:\/|$)/.test(requestPath) ||
+       /^\/api\/auth\/logout(?:\/|$)/.test(requestPath) ||
+       /^\/api\/notifications(?:\/|$)/.test(requestPath));
+    if (rows[0].status !== "active" && !isSuspendedSellerReadOnlyRequest && !isSuspendedAccountStatusRequest) {
       return res.status(403).json({ message: "Your account is suspended. Contact support." });
     }
     req.userId = rows[0].id;

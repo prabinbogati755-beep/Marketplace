@@ -15,6 +15,7 @@ import {
   Eye,
   EyeOff,
   X,
+  Truck,
 } from "lucide-react";
 
 import { useAuth } from "../../hooks/useAuth";
@@ -23,6 +24,7 @@ import { useWishlist } from "../../hooks/useWishlist";
 import { useLanguage } from "../../hooks/useLanguage";
 import { useToast } from "../../hooks/useToast";
 import { useCustomerActionBlocker } from "../../hooks/useCustomerActionBlocker";
+import DeliveryAccessModal from "./DeliveryAccessModal";
 
 // Resolve product image assets for wishlist items.
 const wishlistAssetImages = import.meta.glob(
@@ -135,6 +137,7 @@ function Navbar() {
   const [sellerSetupSubmitting, setSellerSetupSubmitting] = useState(false);
   const [sellerSetupError, setSellerSetupError] = useState("");
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [deliveryAccessOpen, setDeliveryAccessOpen] = useState(false);
 
   const wishRef = useRef(null);
   const navigate = useNavigate();
@@ -220,6 +223,7 @@ function Navbar() {
       setSellerSetupPassword("");
       setSellerSetupConfirm("");
       toast("Seller password saved. You can now sign in with your Seller ID.", "success");
+      setSellerModalOpen(false);
     } catch (error) {
       setSellerSetupError(error.message);
     } finally {
@@ -402,6 +406,16 @@ function Navbar() {
 
         {/* RIGHT: Become Seller, Support, Wishlist, Account and Cart */}
         <div className="flex shrink-0 items-center gap-2 sm:gap-3 md:gap-4">
+          <button
+            type="button"
+            onClick={() => setDeliveryAccessOpen(true)}
+            aria-label="Open delivery staff access"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/10 sm:px-2.5 md:text-sm"
+          >
+            <Truck size={16} className="text-orange-400" />
+            <span className="hidden sm:inline">Delivery</span>
+          </button>
+
           {/* Become Seller */}
           {(!user || user.role === "customer") && (
             <button
@@ -740,6 +754,7 @@ function Navbar() {
                 onClick={() => {
                   setLogoutConfirmOpen(false);
                   logout();
+                  toast("You have been logged out.", "success");
                   navigate("/", { replace: true });
                 }}
                 className="btn-outline"
@@ -1007,6 +1022,9 @@ function Navbar() {
             )}
           </section>
         </div>
+      )}
+      {deliveryAccessOpen && (
+        <DeliveryAccessModal onClose={() => setDeliveryAccessOpen(false)} />
       )}
     </nav>
   );

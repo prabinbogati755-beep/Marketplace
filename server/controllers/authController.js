@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { OAuth2Client } = require("google-auth-library");
 const pool = require("../config/db");
+const { logActivity } = require("../utils/logger");
 const googleClient = new OAuth2Client();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,10 +32,12 @@ const publicUser = (u) => ({
   avatar_url: u.avatar_url || null,
   role: u.role || "customer",
   status: u.status || "active",
+  status_reason: u.status_reason || null,
   gender: u.gender || null,
   country: u.country || "Nepal",
   linked_user_id: u.linked_user_id || null,
   created_at: u.created_at || null,
+  last_login_at: u.last_login_at || null,
 });
 
 // ram -> ram1, ram_42, ram57 ... only ones nobody has taken
@@ -100,6 +103,14 @@ exports.signup = async (req, res) => {
       [name, username, email, passwordHash]
     );
 
+    await logActivity(pool, {
+      actorId: result.rows[0].id,
+      actorRole: "customer",
+      action: "user_registered",
+      entityType: "user",
+      entityId: result.rows[0].id,
+    });
+
     res.status(201).json({
       message: "Account created successfully.",
       user: result.rows[0],
@@ -129,8 +140,8 @@ exports.login = async (req, res) => {
               COALESCE(linked.email, u.email) AS email,
               COALESCE(s.contact_phone, linked.phone, u.phone) AS phone,
               COALESCE(u.avatar_url, linked.avatar_url) AS avatar_url,
-              u.role, u.status, u.gender, u.country, u.linked_user_id,
-              u.created_at, u.password_hash
+              u.role, u.status, u.status_reason, u.gender, u.country, u.linked_user_id,
+              u.created_at, u.last_login_at, u.password_hash
        FROM users u
        LEFT JOIN users linked ON linked.id = u.linked_user_id
        LEFT JOIN LATERAL (
@@ -142,6 +153,7 @@ exports.login = async (req, res) => {
        ) s ON TRUE
        WHERE LOWER(u.email) = $1
           OR (u.linked_user_id IS NOT NULL AND LOWER(u.username) = $1)
+          OR (u.role = 'seller' AND LOWER(u.username) = $1)
        LIMIT 1;`,
       [identifier]
     );
@@ -160,8 +172,21 @@ exports.login = async (req, res) => {
       return res.status(401).json({ message: "Invalid email or password." });
     }
     if (user.status && user.status !== "active" && user.role !== "seller") {
-      return res.status(403).json({ message: "Your account is suspended. Contact support." });
+      return res.status(403).json({ message: "Your account is suspended. Contact admins@gmail.com for help." });
     }
+
+    const loginUpdate = await pool.query(
+      "UPDATE users SET last_login_at = NOW() WHERE id = $1 RETURNING last_login_at;",
+      [user.id]
+    );
+    user.last_login_at = loginUpdate.rows[0].last_login_at;
+    await logActivity(pool, {
+      actorId: user.id,
+      actorRole: user.role,
+      action: "user_login",
+      entityType: "user",
+      entityId: user.id,
+    });
 
     res.json({
       message: "Logged in successfully.",
@@ -226,7 +251,7 @@ exports.googleLogin = async (req, res) => {
     let user = existing.rows[0];
     if (user?.status && user.status !== "active" && !(requestedRole === "seller" && user.status === "suspended")) {
       await db.query("ROLLBACK");
-      return res.status(403).json({ message: "Your account is suspended. Contact support." });
+      return res.status(403).json({ message: "Your account is suspended. Contact admins@gmail.com for help." });
     }
     if (user?.google_sub && user.google_sub !== subject) {
       await db.query("ROLLBACK");
@@ -326,7 +351,19 @@ exports.googleLogin = async (req, res) => {
       user = created.rows[0];
     }
 
+    const loginUpdate = await db.query(
+      "UPDATE users SET last_login_at = NOW() WHERE id = $1 RETURNING last_login_at;",
+      [user.id]
+    );
+    user.last_login_at = loginUpdate.rows[0].last_login_at;
     await db.query("COMMIT");
+    await logActivity(pool, {
+      actorId: user.id,
+      actorRole: user.role,
+      action: "user_login",
+      entityType: "user",
+      entityId: user.id,
+    });
     res.json({
       message: "Logged in successfully.",
       token: signToken(user.id),
@@ -357,7 +394,8 @@ exports.me = async (req, res) => {
               COALESCE(linked.email, u.email) AS email,
               COALESCE(s.contact_phone, linked.phone, u.phone) AS phone,
               COALESCE(u.avatar_url, linked.avatar_url) AS avatar_url,
-              u.role, u.status, u.gender, u.country, u.linked_user_id, u.created_at
+              u.role, u.status, u.status_reason, u.gender, u.country, u.linked_user_id,
+              u.created_at, u.last_login_at
        FROM users u
        LEFT JOIN users linked ON linked.id = u.linked_user_id
        LEFT JOIN LATERAL (
@@ -428,6 +466,13 @@ exports.changePassword = async (req, res) => {
       [hash, req.userId]
     );
 
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole,
+      action: "password_changed",
+      entityType: "user",
+      entityId: req.userId,
+    });
     res.json({ message: "Password updated successfully." });
   } catch (err) {
     console.error("Change password error:", err);
@@ -469,6 +514,12 @@ exports.checkUsername = async (req, res) => {
 
 exports.sendOtp = async (req, res) => {
   try {
+    if (process.env.NODE_ENV === "production") {
+      return res.status(503).json({
+        message: "Phone verification is unavailable until SMS delivery is configured.",
+      });
+    }
+
     const phone = normalizePhone(req.body.phone);
     const username = String(req.body.username || "").trim().toLowerCase();
 
@@ -514,12 +565,29 @@ exports.sendOtp = async (req, res) => {
       [phone, codeHash]
     );
 
-    // TODO: replace with a real SMS service (Sparrow SMS, Aakash SMS...)
+    // Development-only delivery until a real SMS provider is configured.
     console.log(`[OTP for testing] ${phone}: ${code}`);
 
     res.json({ message: "Code sent." });
   } catch (err) {
     console.error("Send OTP error:", err);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+exports.logout = async (req, res) => {
+  try {
+    await pool.query("UPDATE users SET last_logout_at = NOW() WHERE id = $1;", [req.userId]);
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole,
+      action: "user_logout",
+      entityType: "user",
+      entityId: req.userId,
+    });
+    res.json({ message: "Logged out." });
+  } catch (err) {
+    console.error("Logout error:", err);
     res.status(500).json({ message: "Server Error" });
   }
 };
@@ -592,7 +660,19 @@ exports.verifyOtp = async (req, res) => {
       user = created.rows[0];
     }
 
+    const loginUpdate = await pool.query(
+      "UPDATE users SET last_login_at = NOW() WHERE id = $1 RETURNING last_login_at;",
+      [user.id]
+    );
+    user.last_login_at = loginUpdate.rows[0].last_login_at;
     await pool.query("DELETE FROM otp_codes WHERE phone = $1;", [phone]);
+    await logActivity(pool, {
+      actorId: user.id,
+      actorRole: user.role,
+      action: "user_login",
+      entityType: "user",
+      entityId: user.id,
+    });
 
     res.json({
       message: "Logged in successfully.",

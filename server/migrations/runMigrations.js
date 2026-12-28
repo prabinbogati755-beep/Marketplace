@@ -14,6 +14,17 @@ const migrations = [
   "007_contacts_google_auth.sql",
   "008_product_submission_id.sql",
   "009_seller_reports_and_removed_at.sql",
+  "010_admin_account_activity.sql",
+  "011_checkout_address_fields.sql",
+  "012_order_issue_report_recipients.sql",
+  "013_cod_handoff_confirmation.sql",
+  "014_delivery_staff_handoff.sql",
+  "015_delivery_overdue_alerts.sql",
+  "016_demo_delivery_accounts_password_login.sql",
+  "017_order_cancellation_requests.sql",
+  "018_product_model_hotspots.sql",
+  "019_product_verification_status.sql",
+  "020_zero_delivery_charge.sql",
 ];
 
 async function run() {

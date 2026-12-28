@@ -43,6 +43,33 @@ export function AuthProvider({ children }) {
     checkSession();
   }, [token]);
 
+  useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    const refreshStatus = async () => {
+      try {
+        const res = await fetch(`${API_URL}/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) {
+          setUser(data.user);
+          setSeller(data.seller || null);
+        }
+      } catch {
+        // Keep the current session when the server is temporarily unreachable.
+      }
+    };
+    const interval = window.setInterval(refreshStatus, 30_000);
+    window.addEventListener("focus", refreshStatus);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshStatus);
+    };
+  }, [token]);
+
   async function request(path, body) {
     const res = await fetch(`${API_URL}${path}`, {
       method: "POST",
@@ -97,6 +124,14 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    if (token) {
+      fetch(`${API_URL}/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }).then((response) => {
+        if (!response.ok) console.error("Could not record account logout.");
+      }).catch((error) => console.error("Could not record account logout:", error));
+    }
     localStorage.removeItem("buywise_token");
     setToken(null);
     setUser(null);
@@ -104,7 +139,7 @@ export function AuthProvider({ children }) {
     setProfileOpen(false);
     pendingAction.current = null;
     setModal({ open: false, message: "" });
-  }, []);
+  }, [token]);
 
   const openProfile = useCallback(() => {
     if (user) setProfileOpen(true);

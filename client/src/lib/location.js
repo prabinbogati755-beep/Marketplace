@@ -23,6 +23,9 @@ export function loadSavedLocation() {
         lng: saved.lng,
         address: saved.address || "",
         landmark: saved.landmark || "",
+        city: saved.city || "",
+        state: saved.state || "",
+        postal_code: saved.postal_code || "",
         confirmed: Boolean(saved.confirmed || saved.address),
       };
     }
@@ -41,6 +44,9 @@ export function saveLocation(loc) {
         lng: loc.lng,
         address: loc.address || "",
         landmark: loc.landmark || "",
+        city: loc.city || "",
+        state: loc.state || "",
+        postal_code: loc.postal_code || "",
         confirmed: true,
       })
     );
