@@ -176,9 +176,130 @@ async function getProductContext(productId, reviewLimit = 10) {
   };
 }
 
+
+/**
+ * Compare up to 4 approved products side-by-side from PostgreSQL, including specs.
+ */
+async function compareProducts(productIds = []) {
+  const ids = [...new Set((Array.isArray(productIds) ? productIds : [])
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n > 0))].slice(0, 4);
+
+  if (ids.length < 2) {
+    return { items: [], priceRange: null };
+  }
+
+  const res = await pool.query(
+    `SELECT
+      p.id,
+      p.name,
+      p.brand,
+      c.name AS category,
+      p.price,
+      p.rating,
+      p.reviews,
+      p.stock,
+      p.verification_status,
+      s.store_name AS seller_name,
+      COALESCE(
+        (
+          SELECT json_agg(
+            json_build_object(
+              'name', ps.specification_name,
+              'value', ps.specification_value
+            ) ORDER BY ps.id
+          )
+          FROM product_specifications ps
+          WHERE ps.product_id = p.id
+        ),
+        '[]'::json
+      ) AS specifications
+    FROM products p
+    JOIN categories c ON p.category_id = c.id
+    LEFT JOIN sellers s ON p.seller_id = s.id
+    WHERE p.id = ANY($1::int[])
+      AND p.status = 'approved'
+      AND p.is_active = TRUE
+      AND COALESCE(p.is_deleted, FALSE) = FALSE
+      AND c.is_active = TRUE
+    ORDER BY p.price ASC, p.id ASC;`,
+    [ids]
+  );
+
+  const items = res.rows;
+  const prices = items.map((r) => Number(r.price)).filter((n) => Number.isFinite(n));
+  const priceRange = prices.length
+    ? {
+        min: Math.min(...prices),
+        max: Math.max(...prices),
+        spread: Math.max(...prices) - Math.min(...prices),
+      }
+    : null;
+
+  return { items, priceRange };
+}
+
+
+/**
+ * Deterministic review stats and recent published reviews for sentiment analysis.
+ */
+async function summarizeProductReviews(productId, limit = 25) {
+  const id = Number(productId);
+  if (!Number.isInteger(id) || id <= 0) {
+    return null;
+  }
+
+  const safeLimit = Math.min(25, Math.max(1, Number(limit) || 25));
+  const res = await pool.query(
+    `SELECT id, reviewer_name, rating, review_text, review_date, is_verified_purchase
+     FROM reviews
+     WHERE product_id = $1
+       AND status = 'published'
+     ORDER BY review_date DESC
+     LIMIT $2;`,
+    [id, safeLimit]
+  );
+
+  const reviews = res.rows;
+  const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let ratingSum = 0;
+  let verifiedCount = 0;
+
+  for (const r of reviews) {
+    const rating = Number(r.rating);
+    if (rating >= 1 && rating <= 5) {
+      distribution[rating] += 1;
+      ratingSum += rating;
+    }
+    if (r.is_verified_purchase) {
+      verifiedCount += 1;
+    }
+  }
+
+  const totalPublishedReviews = reviews.length;
+  const averageRating = totalPublishedReviews
+    ? Number((ratingSum / totalPublishedReviews).toFixed(2))
+    : 0;
+  const verifiedPurchaseRatio = totalPublishedReviews
+    ? Number((verifiedCount / totalPublishedReviews).toFixed(2))
+    : 0;
+
+  return {
+    productId: id,
+    totalPublishedReviews,
+    averageRating,
+    ratingDistribution: distribution,
+    verifiedPurchaseCount: verifiedCount,
+    verifiedPurchaseRatio,
+    reviews,
+  };
+}
+
 module.exports = {
   searchProducts,
   getProductContext,
+  compareProducts,
+  summarizeProductReviews,
 };
 
 
