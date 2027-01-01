@@ -162,10 +162,10 @@ async function getProductContext(productId, reviewLimit = 10) {
 
   const safeReviewLimit = Math.min(30, Math.max(1, Number(reviewLimit) || 10));
   const reviewsRes = await pool.query(
-    `SELECT id, rating, comment, created_at
+    `SELECT id, reviewer_name, rating, review_text, review_date, is_verified_purchase
      FROM reviews
      WHERE product_id = $1
-     ORDER BY created_at DESC
+     ORDER BY review_date DESC
      LIMIT $2;`,
     [id, safeReviewLimit]
   );
