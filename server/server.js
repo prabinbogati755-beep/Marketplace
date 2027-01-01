@@ -65,6 +65,7 @@ app.use("/api/uploads", require("./routes/uploadRoutes"));
 app.use("/api/seller", require("./routes/sellerRoutes"));
 app.use("/api/admin", require("./routes/adminRoutes"));
 app.use("/api/delivery", require("./routes/deliveryRoutes"));
+app.use("/api/assistant", require("./routes/assistantRoutes"));
 
 // ============================
 // 3D Product Mesh Hotspots
