@@ -17,6 +17,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.12.0",
     "cors": "^2.8.6",

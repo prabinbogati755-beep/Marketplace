@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AtSign, Phone, Plus, X } from "lucide-react";
+import { upload } from "@vercel/blob/client";
 
 import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
@@ -185,17 +186,25 @@ export default function ProfileModal() {
 
     setUploading(true);
     try {
-      const dataUrl = await fileToDataUrl(file);
-      const response = await fetch("/api/auth/profile/avatar", {
+      const blob = await upload(
+        `profile-photos/user-${user.id}/${file.name}`,
+        file,
+        {
+          access: "public",
+          handleUploadUrl: "/api/uploads/blob-token",
+          headers: { Authorization: `Bearer ${token}` },
+          clientPayload: JSON.stringify({ kind: "avatar" }),
+        }
+      );
+      const response = await fetch("/api/auth/profile/avatar-url", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          data: dataUrl,
-          fileName: file.name,
-          mimeType: file.type,
+          url: blob.url,
+          objectKey: blob.pathname,
         }),
       });
       const data = await response.json().catch(() => ({}));
