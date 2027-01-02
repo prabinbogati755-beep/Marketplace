@@ -27,3 +27,4 @@ Thumbs.db
 
 _trash_unused/
 .vercel
+.env*

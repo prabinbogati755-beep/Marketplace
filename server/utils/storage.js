@@ -40,7 +40,12 @@ function isCloudinaryConfigured() {
   return CLOUDINARY_ENV_KEYS.every((key) => Boolean(process.env[key]?.trim()));
 }
 
+function isVercelBlobConfigured() {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim());
+}
+
 function getStorageProvider() {
+  if (isVercelBlobConfigured()) return "vercel_blob";
   if (isCloudinaryConfigured()) return "cloudinary";
   if (hasAnyCloudinaryConfig()) return "misconfigured";
   return process.env.NODE_ENV === "production" ? "unconfigured" : "local";
@@ -190,15 +195,33 @@ async function saveCloudinaryObject(objectKey, buffer, contentType, dependencies
   };
 }
 
+async function saveVercelBlobObject(objectKey, buffer, contentType) {
+  const { put } = require("@vercel/blob");
+  const normalizedKey = String(objectKey || "").replace(/^\/+/, "").replace(/\\/g, "/");
+  const uploaded = await put(normalizedKey, buffer, {
+    access: "public",
+    contentType: contentType || undefined,
+    addRandomSuffix: true,
+  });
+  return {
+    provider: "vercel_blob",
+    objectKey: `vercel_blob:${uploaded.pathname}`,
+    url: uploaded.url,
+  };
+}
+
 async function saveStoredObject(objectKey, buffer, contentType) {
   const provider = getStorageProvider();
+  if (provider === "vercel_blob") {
+    return saveVercelBlobObject(objectKey, buffer, contentType);
+  }
   if (provider === "local") return saveLocalObject(objectKey, buffer);
   if (provider === "cloudinary") {
     return saveCloudinaryObject(objectKey, buffer, contentType);
   }
 
   const error = new Error(
-    "Upload storage is not configured. Configure all Cloudinary settings before accepting production uploads."
+    "Upload storage is not configured. Configure Vercel Blob or Cloudinary before accepting production uploads."
   );
   error.code = "UPLOAD_STORAGE_NOT_CONFIGURED";
   throw error;
@@ -206,6 +229,12 @@ async function saveStoredObject(objectKey, buffer, contentType) {
 
 async function deleteStoredObject(objectKey) {
   if (!objectKey || typeof objectKey !== "string") return false;
+  if (objectKey.startsWith("vercel_blob:")) {
+    const pathname = objectKey.slice("vercel_blob:".length);
+    const { del } = require("@vercel/blob");
+    await del(pathname);
+    return true;
+  }
   if (objectKey.startsWith("http://") || objectKey.startsWith("https://")) return false;
 
   const provider = getStorageProvider();

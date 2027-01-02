@@ -24,6 +24,7 @@ router.get("/profile", requireAuth, profile.getProfile);
 router.put("/profile", requireAuth, profile.updateProfile);
 router.patch("/profile", requireAuth, profile.updateProfile);
 router.post("/profile/avatar", requireAuth, profile.uploadAvatar);
+router.post("/profile/avatar-url", requireAuth, profile.setAvatarUrl);
 router.post("/profile/contacts", requireAuth, profile.addContact);
 router.delete("/profile/contacts/:contactId", requireAuth, profile.removeContact);
 router.put("/password", requireAuth, changePassword);

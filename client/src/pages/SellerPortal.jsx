@@ -18,6 +18,7 @@ import {
   FileText,
   FileWarning,
 } from "lucide-react";
+import { upload } from "@vercel/blob/client";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
 import HorizontalTableScroll from "../components/common/HorizontalTableScroll";
@@ -611,17 +612,17 @@ export default function SellerPortal() {
         if (file.size > 5 * 1024 * 1024) {
           throw new Error(`"${file.name}" exceeds the 5 MB limit.`);
         }
-        const dataUrl = await fileToDataUrl(file);
-        const uploaded = await api("/api/uploads/file", {
-          method: "POST",
-          body: JSON.stringify({
-            kind: "product_image",
-            fileName: file.name,
-            mimeType: file.type,
-            data: dataUrl,
-          }),
-        });
-        next.push({ url: uploaded.url, name: file.name });
+        const blob = await upload(
+          `product-images/user-${user.id}/${file.name}`,
+          file,
+          {
+            access: "public",
+            handleUploadUrl: "/api/uploads/blob-token",
+            headers: { Authorization: `Bearer ${token}` },
+            clientPayload: JSON.stringify({ kind: "product_image" }),
+          }
+        );
+        next.push({ url: blob.url, name: file.name });
       }
       setUploadedImages((prev) => [...prev, ...next]);
     } catch (err) {
@@ -647,19 +648,20 @@ export default function SellerPortal() {
       return;
     }
     try {
-      const dataUrl = await fileToDataUrl(file);
-      const uploaded = await api("/api/uploads/file", {
-        method: "POST",
-        body: JSON.stringify({
-          kind: "model_3d",
-          fileName: file.name,
-          mimeType: "model/gltf-binary",
-          data: dataUrl,
-        }),
-      });
+      const blob = await upload(
+        `product-3d/seller-${user.id}/${file.name}`,
+        file,
+        {
+          access: "public",
+          handleUploadUrl: "/api/uploads/blob-token",
+          headers: { Authorization: `Bearer ${token}` },
+          clientPayload: JSON.stringify({ kind: "model_3d" }),
+          multipart: true,
+        }
+      );
       setForm((prev) => ({
         ...prev,
-        model_3d: uploaded.url,
+        model_3d: blob.url,
         model_3d_name: file.name,
         request_3d: false,
       }));
