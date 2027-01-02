@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
+  FileWarning,
   Download,
   ChevronDown,
   LayoutDashboard,
@@ -18,6 +19,10 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  Activity,
+  ClipboardList,
+  History,
+  ReceiptText,
 } from "lucide-react";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
@@ -32,8 +37,9 @@ const NAV_ITEMS = [
   { id: "users", label: "Users", icon: Users },
   { id: "products", label: "Products", icon: Package },
   { id: "orders", label: "Orders", icon: ShoppingCart },
-  { id: "receipts", label: "Receipts", icon: FileText },
-  { id: "reports", label: "Reports", icon: FileText },
+  { id: "receipts", label: "Receipts", icon: ReceiptText },
+  { id: "reports", label: "Reports", icon: FileWarning },
+  { id: "activity", label: "Activity Logs", icon: History },
 ];
 
 const ORDER_STATUS_OPTIONS = [
@@ -88,6 +94,68 @@ function escapeHtml(value) {
     '"': "&quot;",
     "'": "&#39;",
   })[character]);
+}
+
+function exportAdminReportsCsv(reports) {
+  const rows = [
+    ["Date", "Time", "Reporter", "Email", "Target", "Reason", "Message", "Status", "Resolution"],
+    ...reports.map((report) => [
+      formatDate(report.created_at),
+      formatTime(report.created_at),
+      report.source === "system" ? "BuyWise delivery monitor" : report.reporter_name || report.reporter_username || "Anonymous",
+      report.reporter_email || "",
+      report.target_type === "order" ? `Order #${report.target_id}` : report.title || report.target_type,
+      report.reason || "",
+      report.description || "",
+      report.status || "open",
+      report.resolution_note || "",
+    ]),
+  ];
+  const csv = rows.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `buywise-admin-reports-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function exportRowsCsv(filename, columns, rows) {
+  const csvRows = [columns, ...rows].map((row) =>
+    row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")
+  ).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csvRows], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function downloadRowsPdf(title, columns, rows) {
+  const popup = window.open("", "_blank");
+  if (!popup) return false;
+  const tableRows = rows.map((row) =>
+    `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`
+  ).join("");
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>@page{size:A4 landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#131921}h1{font-size:22px;margin:0 0 6px}p{color:#526071}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #d9dee5;padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f4f7}</style></head><body><h1>${escapeHtml(title)}</h1><p>Generated ${escapeHtml(formatDateTime(new Date()))} · ${rows.length} records</p><table><thead><tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join("")}</tr></thead><tbody>${tableRows}</tbody></table></body></html>`);
+  popup.document.close();
+  popup.focus();
+  window.setTimeout(() => popup.print(), 120);
+  return true;
+}
+
+function shuffleIds(items) {
+  const ids = items.map((item) => item.id);
+  for (let index = ids.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [ids[index], ids[randomIndex]] = [ids[randomIndex], ids[index]];
+  }
+  return ids;
 }
 
 function formatTime(value) {
@@ -255,6 +323,7 @@ export default function AdminPortal() {
   // Data collections
   const [overview, setOverview] = useState(null);
   const [usersData, setUsersData] = useState({ users: [], total: 0, page: 1, limit: 10 });
+  const [exportUsers, setExportUsers] = useState([]);
   const [sellerApplications, setSellerApplications] = useState([]);
   const [products, setProducts] = useState([]);
   const [savingProductVerification, setSavingProductVerification] = useState({});
@@ -301,8 +370,33 @@ export default function AdminPortal() {
   const accountDropdownRef = useRef(null);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [brokenImageUrls, setBrokenImageUrls] = useState(() => new Set());
+  const [featuredOrder, setFeaturedOrder] = useState([]);
+
+  useEffect(() => {
+    const handlePortalSection = (event) => {
+      const nextSection = event.detail?.section;
+      if (nextSection) setSection(nextSection);
+    };
+    window.addEventListener("buywise-portal-section", handlePortalSection);
+    return () => window.removeEventListener("buywise-portal-section", handlePortalSection);
+  }, []);
+
+  useEffect(() => {
+    setFeaturedOrder(shuffleIds(products));
+  }, [products]);
+
+  useEffect(() => {
+    if (products.length === 0) return undefined;
+    const timer = window.setInterval(() => {
+      setFeaturedOrder(shuffleIds(products));
+    }, 120_000);
+    return () => window.clearInterval(timer);
+  }, [products]);
 
   const [productSearch, setProductSearch] = useState("");
+  const [sellerFilter, setSellerFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [selectedProduct, setSelectedProduct] = useState(null);
   const productDetailDialogRef = useRef(null);
 
@@ -386,6 +480,22 @@ export default function AdminPortal() {
   }, [api, token]);
 
   useEffect(() => {
+    if (section !== "reports" || !token) return;
+    let active = true;
+    Promise.all([
+      api("/api/admin/users?paginated=1&page=1&limit=100"),
+      api("/api/admin/receipts"),
+    ]).then(([usersRes, receiptsRes]) => {
+      if (!active) return;
+      setExportUsers(Array.isArray(usersRes?.users) ? usersRes.users : []);
+      setCodReceipts(Array.isArray(receiptsRes) ? receiptsRes : []);
+    }).catch((err) => {
+      if (active) showToast(err.message || "Could not load report export data.", "error");
+    });
+    return () => { active = false; };
+  }, [api, section, showToast, token]);
+
+  useEffect(() => {
     if (!token) return undefined;
     let active = true;
     const refreshSellerApplications = async () => {
@@ -396,11 +506,9 @@ export default function AdminPortal() {
         if (active) console.error("Refresh seller applications failed:", err);
       }
     };
-    const interval = window.setInterval(refreshSellerApplications, 15_000);
     window.addEventListener("focus", refreshSellerApplications);
     return () => {
       active = false;
-      window.clearInterval(interval);
       window.removeEventListener("focus", refreshSellerApplications);
     };
   }, [api, token]);
@@ -499,12 +607,8 @@ export default function AdminPortal() {
     if (section !== "overview") return undefined;
     const refresh = () => loadCore();
     refresh();
-    const interval = window.setInterval(refresh, 30_000);
-    const activityInterval = window.setInterval(loadActivityLogs, 15_000);
     window.addEventListener("focus", refresh);
     return () => {
-      window.clearInterval(interval);
-      window.clearInterval(activityInterval);
       window.removeEventListener("focus", refresh);
     };
   }, [loadActivityLogs, loadCore, section]);
@@ -512,22 +616,19 @@ export default function AdminPortal() {
   useEffect(() => {
     if (section !== "orders") return undefined;
     Promise.resolve().then(loadAdminOrders);
-    const interval = window.setInterval(loadAdminOrders, 10_000);
-    return () => window.clearInterval(interval);
+    return undefined;
   }, [loadAdminOrders, section]);
 
   useEffect(() => {
     if (section !== "reports") return undefined;
     Promise.resolve().then(loadReports);
-    const interval = window.setInterval(loadReports, 10_000);
-    return () => window.clearInterval(interval);
+    return undefined;
   }, [loadReports, section]);
 
   useEffect(() => {
     if (section !== "receipts") return undefined;
     Promise.resolve().then(loadCodReceipts);
-    const interval = window.setInterval(loadCodReceipts, 10_000);
-    return () => window.clearInterval(interval);
+    return undefined;
   }, [loadCodReceipts, section]);
 
   useEffect(() => {
@@ -691,6 +792,32 @@ export default function AdminPortal() {
     );
   }
 
+  function downloadReportsPdf() {
+    if (reports.length === 0) {
+      showToast("There are no reports to export.", "error");
+      return;
+    }
+    const popup = window.open("", "_blank");
+    if (!popup) {
+      showToast("Allow pop-ups to save the report as PDF.", "error");
+      return;
+    }
+    const rows = reports.map((report, index) => `
+      <tr>
+        <td>${index + 1}</td>
+        <td>${escapeHtml(formatDateTime(report.created_at))}</td>
+        <td>${escapeHtml(report.source === "system" ? "BuyWise delivery monitor" : report.reporter_name || report.reporter_username || "Anonymous")}</td>
+        <td>${escapeHtml(report.target_type === "order" ? `Order #${report.target_id}` : report.title || report.target_type)}</td>
+        <td>${escapeHtml(report.reason || "—")}</td>
+        <td>${escapeHtml(report.description || "—")}</td>
+        <td>${escapeHtml(report.status || "open")}</td>
+      </tr>`).join("");
+    popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>BuyWise Reports</title><style>@page{size:A4 landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#131921}h1{font-size:22px;margin:0 0 6px}p{color:#526071}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #d9dee5;padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f4f7}</style></head><body><h1>BuyWise Reports</h1><p>Generated ${escapeHtml(formatDateTime(new Date()))} · ${reports.length} records</p><table><thead><tr><th>S.N.</th><th>Date</th><th>Reporter</th><th>Target</th><th>Reason</th><th>Message</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
+    popup.document.close();
+    popup.focus();
+    window.setTimeout(() => popup.print(), 120);
+  }
+
   function downloadActivityReport(format) {
     const rows = filteredActivityReportRows;
     if (rows.length === 0) {
@@ -741,8 +868,9 @@ export default function AdminPortal() {
       return;
     }
 
-    const tableRows = rows.map((item) => `
+    const tableRows = rows.map((item, index) => `
       <tr>
+        <td>${index + 1}</td>
         <td>${escapeHtml(formatDateTime(item.createdAt))}</td>
         <td>${escapeHtml(item.actor)}<br><small>${escapeHtml(item.actorRole)}</small></td>
         <td>${escapeHtml(item.source)}<br><strong>${escapeHtml(actionLabel(item))}</strong></td>
@@ -774,7 +902,7 @@ export default function AdminPortal() {
           <h1>BuyWise Activity Report</h1>
           <p>Generated: ${escapeHtml(generatedAt)} · Search: ${escapeHtml(activityReportSearch.trim() || "All activity")} · Records: ${rows.length}</p>
           <table>
-            <thead><tr><th>Date</th><th>Actor</th><th>Source / action</th><th>Item</th><th>Details</th></tr></thead>
+            <thead><tr><th>S.N.</th><th>Date</th><th>Actor</th><th>Source / action</th><th>Item</th><th>Details</th></tr></thead>
             <tbody>${tableRows}</tbody>
           </table>
         </body>
@@ -1186,14 +1314,16 @@ export default function AdminPortal() {
   const filteredProducts = useMemo(() => {
     const needle = productSearch.trim().toLowerCase();
     return products.filter((p) => {
-      if (!needle) return true;
-      return (
+      const matchesSearch = !needle ||
         String(p.name || "").toLowerCase().includes(needle) ||
         String(p.seller_name || "").toLowerCase().includes(needle) ||
-        String(p.category || "").toLowerCase().includes(needle)
-      );
+        String(p.category || "").toLowerCase().includes(needle);
+      return matchesSearch &&
+        (sellerFilter === "all" || p.seller_name === sellerFilter) &&
+        (categoryFilter === "all" || p.category === categoryFilter) &&
+        (statusFilter === "all" || p.status === statusFilter);
     });
-  }, [products, productSearch]);
+  }, [products, productSearch, sellerFilter, categoryFilter, statusFilter]);
 
   const filteredRequests = useMemo(() => {
     const needle = reqSearch.trim().toLowerCase();
@@ -1262,6 +1392,11 @@ export default function AdminPortal() {
     );
   }, [activityRows, activitySearch]);
 
+  const featuredProducts = useMemo(() => {
+    const byId = new Map(products.map((item) => [item.id, item]));
+    return featuredOrder.map((id) => byId.get(id)).filter(Boolean).slice(0, 9);
+  }, [featuredOrder, products]);
+
   const filteredReports = useMemo(() => {
     const needle = reportSearch.trim().toLowerCase();
     if (!needle) return reports;
@@ -1323,6 +1458,68 @@ export default function AdminPortal() {
     return activityRows.filter((item) => item.actor.toLowerCase() === actor);
   }, [activityHistoryActor, activityRows]);
 
+  const adminExportOptions = useMemo(() => [
+    {
+      label: "Dashboard",
+      detail: "Overview metrics and current totals",
+      columns: ["Metric", "Value"],
+      rows: [
+        ["Users", overview?.users?.total ?? 0],
+        ["Sellers", overview?.sellers?.total ?? 0],
+        ["Customers", overview?.customers?.total ?? 0],
+        ["Orders", orders.length],
+      ],
+    },
+    {
+      label: "Users",
+      detail: "User accounts, roles and statuses",
+      columns: ["ID", "Name", "Email", "Phone", "Role", "Status"],
+      rows: exportUsers.map((item) => [item.id, item.name, item.email, item.phone, item.role, item.status]),
+    },
+    {
+      label: "Products",
+      detail: "Marketplace product catalog",
+      columns: ["ID", "Name", "Seller", "Category", "Price", "Stock", "Status"],
+      rows: products.map((item) => [item.id, item.name, item.seller_name, item.category, item.price, item.stock, item.status]),
+    },
+    {
+      label: "3D requests",
+      detail: "Product 3D model requests",
+      columns: ["ID", "Product", "Seller", "Status", "Requested"],
+      rows: requests3d.map((item) => [item.id, item.product_name, item.seller_name, item.status, formatDateTime(item.requested_at)]),
+    },
+    {
+      label: "Orders",
+      detail: "Marketplace orders and payment statuses",
+      columns: ["ID", "Customer", "Items", "Status", "Payment", "Total", "Date"],
+      rows: orders.map((item) => [item.id, item.customer_name || item.ship_receiver_name, (item.items || []).map((entry) => entry.product_name).join(", "), item.status, item.payment_status, item.total, formatDateTime(item.created_at)]),
+    },
+    {
+      label: "Receipts",
+      detail: "COD delivery and collection records",
+      columns: ["Order", "Product", "Seller", "Customer", "Payment", "Item status"],
+      rows: codReceipts.map((item) => [item.order_id, item.product_name, item.seller_name, item.customer_name, item.payment_status, item.item_status]),
+    },
+    {
+      label: "Reports",
+      detail: "Customer and system report records",
+      columns: ["Date", "Reporter", "Target", "Reason", "Message", "Status"],
+      rows: reports.map((item) => [formatDateTime(item.created_at), item.reporter_name || item.reporter_username || "Anonymous", item.target_type === "order" ? `Order #${item.target_id}` : item.title || item.target_type, item.reason, item.description, item.status]),
+    },
+    {
+      label: "Activity",
+      detail: "System activity and audit records",
+      columns: ["Date", "Actor", "Role", "Action", "Item", "Reason", "Details"],
+      rows: activityRows.map((item) => [formatDateTime(item.createdAt), item.actor, item.actorRole, item.action, item.entityType ? `${item.entityType}${item.entityId ? ` #${item.entityId}` : ""}` : "", item.reason, item.details ? formatActivityDetailValue(item.details) : ""]),
+    },
+    {
+      label: "Seller applications",
+      detail: "Pending seller applications",
+      columns: ["ID", "Applicant", "Store", "Email", "Phone", "Status", "Submitted"],
+      rows: sellerApplications.map((item) => [item.id, item.applicant_name || item.username, item.store_name, item.contact_email || item.user_email, item.contact_phone, item.status, formatDateTime(item.created_at)]),
+    },
+  ], [activityRows, codReceipts, exportUsers, orders, overview, products, reports, requests3d, sellerApplications]);
+
   const userTotalPages = Math.max(1, Math.ceil((usersData.total || 0) / (usersData.limit || 10)));
   const pageTitle =
     section === "requests3d"
@@ -1341,6 +1538,8 @@ export default function AdminPortal() {
       onChange={setSection}
       sellerStyle
       className="admin-portal"
+      accountName={user?.name || user?.username || ""}
+      accountRole="Admin"
     >
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -1355,53 +1554,12 @@ export default function AdminPortal() {
               </span>
             </p>
           )}
+
           <h2 className={`${section === "overview" ? "mt-3" : ""} text-3xl font-light`}>
             {pageTitle}
           </h2>
         </div>
-        {section === "overview" && (
-          <button
-            type="button"
-            disabled={exportingCsv}
-            onClick={() => handleExportCsv("/api/admin/exports/activity.csv", "buywise-activity.csv")}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em] disabled:opacity-50"
-          >
-            {exportingCsv ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-            Export CSV
-          </button>
-        )}
-        {section === "users" && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={exportingCsv}
-              onClick={handleExportUsersCsv}
-              className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em] disabled:opacity-50"
-            >
-              {exportingCsv ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-              Export CSV
-            </button>
-          </div>
-        )}
-        {section === "orders" && (
-          <button
-            type="button"
-            disabled={exportingCsv}
-            onClick={() => {
-              const params = new URLSearchParams();
-              if (orderSearch.trim()) params.set("search", orderSearch.trim());
-              const query = params.toString();
-              return handleExportCsv(
-                `/api/admin/exports/orders.csv${query ? `?${query}` : ""}`,
-                "buywise-orders.csv"
-              );
-            }}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-900 px-5 py-2 text-xs font-semibold uppercase tracking-[0.18em] disabled:opacity-50"
-          >
-            {exportingCsv ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-            Export CSV
-          </button>
-        )}
+
       </div>
       {loading && !overview ? (
         <div className="space-y-4">
@@ -1427,109 +1585,193 @@ export default function AdminPortal() {
         <>
           {section === "overview" && (
             <div className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {[
-                  { label: "Users", count: overview?.users?.total ?? 0, Icon: Users },
-                  { label: "Sellers", count: overview?.sellers?.total ?? 0, Icon: Store },
-                  { label: "Customers", count: overview?.customers?.total ?? 0, Icon: UserRound },
-                ].map(({ label, count, Icon }) => (
-                  <section key={label} className="admin-stat-card dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+                  { label: "Users", count: overview?.users?.total ?? 0, detail: "All BuyWise accounts", section: "users", Icon: Users },
+                  { label: "Sellers", count: overview?.sellers?.total ?? 0, detail: `${sellerApplications.length} applications awaiting review`, section: "users", Icon: Store },
+                  { label: "Customers", count: overview?.customers?.total ?? 0, detail: "Customer accounts", section: "users", Icon: UserRound },
+                  { label: "Orders", count: orders.length, detail: "Marketplace orders", section: "orders", Icon: ShoppingCart },
+                ].map(({ label, count, detail, section: targetSection, Icon }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setSection(targetSection)}
+                    className="admin-stat-card dashboard-stat-card rounded-md border border-slate-200 bg-white p-4 text-left"
+                  >
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
                       <Icon size={18} strokeWidth={1.7} className="text-[#c96a00]" aria-hidden="true" />
                     </div>
                     <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{count}</p>
-                  </section>
+                    <p className="mt-2 text-xs text-slate-500">{detail}</p>
+                  </button>
                 ))}
               </div>
 
               <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
-                <div className="flex flex-col gap-3 border-b border-slate-200 p-3 sm:flex-row sm:items-center">
-                  <div className="admin-search-wrapper relative w-full max-w-[320px] flex-1">
-                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-                    <input
-                      type="search"
-                      value={activitySearch}
-                      onChange={(event) => setActivitySearch(event.target.value)}
-                      aria-label="Search activity"
-                      placeholder="Search activity by user, action, or item..."
-                      className="w-full rounded-full border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#FFA41C]"
-                    />
+                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#131921]">Featured products</h3>
+                    <p className="mt-1 text-xs text-slate-500">A rotating selection from the marketplace catalog</p>
                   </div>
                   <button
                     type="button"
-                    onClick={loadActivityLogs}
-                    disabled={activityRefreshing}
-                    className="inline-flex items-center justify-center gap-2 self-start rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#131921] hover:bg-slate-50 disabled:opacity-50 sm:self-auto"
+                    onClick={() => setSection("products")}
+                    className="text-xs font-semibold uppercase tracking-[0.12em] text-[#c96a00] hover:underline"
                   >
-                    {activityRefreshing
-                      ? <Loader2 size={14} className="animate-spin" />
-                      : <RefreshCw size={14} />}
-                    {activityRefreshing ? "Refreshing..." : "Refresh"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActivityReportOpen(true)}
-                    className="inline-flex items-center justify-center gap-2 self-start rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#131921] hover:bg-slate-50 sm:self-auto"
-                  >
-                    <Download size={14} />
-                    Download report
+                    View products
                   </button>
                 </div>
-                {activityError && (
-                  <p role="alert" className="border-b border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">
-                    {activityError}
-                  </p>
+                {featuredProducts.length === 0 ? (
+                  <p className="px-4 py-8 text-center text-sm text-slate-500">No products available.</p>
+                ) : (
+                  <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {featuredProducts.map((product) => (
+                      <button
+                        key={product.id}
+                        type="button"
+                        onClick={() => setSection("products")}
+                        className="overflow-hidden rounded-md border border-slate-200 bg-white text-left transition hover:-translate-y-0.5 hover:border-[#e9b65f] hover:shadow-sm"
+                      >
+                        <div className="relative h-52 bg-slate-100">
+                          {product.image && !brokenImageUrls.has(product.image) ? (
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              className="h-full w-full object-cover"
+                              onError={() => markImageBroken(product.image)}
+                            />
+                          ) : (
+                            <div className="grid h-full place-items-center text-slate-400"><Package size={30} /></div>
+                          )}
+                          <span className="absolute left-2 top-2 inline-flex rounded-full border border-slate-200 bg-white/95 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-slate-600 shadow-sm">
+                            {String(product.status || "active").replace(/_/g, " ")}
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <p className="truncate text-sm font-semibold text-[#131921]">{product.name}</p>
+                          <p className="mt-1 truncate text-xs text-slate-500">{product.category || "Marketplace product"} · {money(product.price)}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 )}
-                <HorizontalTableScroll title="Activity">
-                  <table className="w-full min-w-[780px] text-left text-sm">
-                    <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
-                      <tr>
-                        <th className="px-4 py-2">Date</th>
-                        <th className="px-4 py-2">Time</th>
-                        <th className="px-4 py-2">Actor</th>
-                        <th className="px-4 py-2">Action</th>
-                        <th className="px-4 py-2">Item</th>
-                        <th className="px-4 py-2">Details</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredActivityRows.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                            {activityRows.length === 0 ? "No activity recorded yet." : "No activity matches your search."}
-                          </td>
-                        </tr>
-                      ) : filteredActivityRows.map((item) => (
-                        <tr key={item.id} className="odd:bg-white even:bg-slate-50/50 hover:bg-[#fff8ef]">
-                          <td className="whitespace-nowrap px-4 py-2 text-slate-500">{formatDate(item.createdAt)}</td>
-                          <td className="whitespace-nowrap px-4 py-2 text-slate-500">{formatTime(item.createdAt)}</td>
-                          <td className="whitespace-nowrap px-4 py-2">
-                            <button
-                              type="button"
-                              disabled={item.actor === "Unknown"}
-                              onClick={() => setActivityHistoryActor(item.actor)}
-                              className="font-medium text-slate-800 hover:text-[#c96a00] hover:underline disabled:cursor-default disabled:no-underline"
-                              aria-label={`View activity history for ${item.actor}`}
-                            >
-                              {item.actor}
-                            </button>
-                            <span className="ml-2 text-xs capitalize text-slate-500">{item.actorRole}</span>
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-2 text-slate-700">{String(item.action || "").replaceAll("_", " ")}</td>
-                          <td className="whitespace-nowrap px-4 py-2 text-slate-600">
-                            {item.entityType ? `${item.entityType}${item.entityId ? ` #${item.entityId}` : ""}` : "—"}
-                          </td>
-                          <td className="max-w-[360px] truncate px-4 py-2 text-slate-500">
-                            {item.reason || (item.details ? JSON.stringify(item.details) : "—")}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </HorizontalTableScroll>
+              </section>
+
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(280px,1fr)]">
+                <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                  <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#131921]">Recent order activity</h3>
+                      <p className="mt-1 text-xs text-slate-500">Latest marketplace orders</p>
+                    </div>
+                    <button type="button" onClick={() => setSection("orders")} className="text-xs font-semibold text-[#c96a00] hover:underline">
+                      View all
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {orders.slice(0, 4).map((order) => (
+                      <button
+                        key={order.id}
+                        type="button"
+                        onClick={() => setSection("orders")}
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-[#fff8ef]"
+                      >
+                        <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[#FFA41C]" />
+                        <span className="min-w-0 flex-1">
+                          <strong className="block truncate text-sm text-[#30475a]">Order #{order.id}</strong>
+                          <span className="block text-xs text-slate-500">{order.customer_name || "Customer"} · {formatDateTime(order.created_at)}</span>
+                        </span>
+                        <StatusBadge value={order.status} />
+                      </button>
+                    ))}
+                    {orders.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">No order activity yet.</p>}
+                  </div>
+                </section>
+                <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+                  <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#131921]">Recent system activity</h3>
+                      <p className="mt-1 text-xs text-slate-500">Latest changes made in BuyWise</p>
+                    </div>
+                    <button type="button" onClick={() => setSection("activity")} className="text-xs font-semibold text-[#c96a00] hover:underline">
+                      Activity log
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {activityRows.slice(0, 4).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSection("activity")}
+                        className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-[#fff8ef]"
+                      >
+                        <ClipboardList size={17} className="mt-1 shrink-0 text-[#15988f]" />
+                        <span className="min-w-0 flex-1">
+                          <strong className="block truncate text-sm text-[#30475a]">{String(item.action || "Activity").replaceAll("_", " ")}</strong>
+                          <span className="block truncate text-xs text-slate-500">{item.reason || item.actor || "BuyWise activity"}</span>
+                        </span>
+                        <time className="shrink-0 text-[11px] text-slate-400">{formatDateTime(item.createdAt)}</time>
+                      </button>
+                    ))}
+                    {activityRows.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">No activity recorded yet.</p>}
+                  </div>
+                </section>
+              </div>
+              <section className="rounded-md border border-slate-200 bg-white p-4">
+                <h3 className="text-sm font-semibold text-[#131921]">Quick actions</h3>
+                <p className="mt-1 text-xs text-slate-500">Common admin tasks</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setSection("users")} className="dashboard-action-button"><Users size={14} /> Review users</button>
+                  <button type="button" onClick={() => setSection("products")} className="dashboard-action-button"><Package size={14} /> Review products</button>
+                  <button type="button" onClick={() => setSection("orders")} className="dashboard-action-button"><ShoppingCart size={14} /> View orders</button>
+                  <button type="button" onClick={() => setSection("reports")} className="dashboard-action-button"><FileText size={14} /> View reports</button>
+                </div>
               </section>
             </div>
+          )}
+
+          {section === "activity" && (
+            <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+              <div className="border-b border-slate-200 px-4 py-3">
+                <h3 className="text-sm font-semibold text-[#131921]">Recent activity</h3>
+                <p className="text-xs text-slate-500">{filteredActivityRows.length} of {activityRows.length} entries</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3">
+                <div className="admin-search-wrapper relative w-full max-w-[320px]">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={activitySearch}
+                    onChange={(event) => setActivitySearch(event.target.value)}
+                    placeholder="Search activity"
+                    className="admin-search-control w-full rounded-full border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#FFA41C]"
+                  />
+                </div>
+                <button type="button" onClick={loadActivityLogs} disabled={activityRefreshing} className="dashboard-action-button">
+                  {activityRefreshing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                  {activityRefreshing ? "Refreshing..." : "Refresh"}
+                </button>
+              </div>
+              {activityError && <p role="alert" className="border-b border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">{activityError}</p>}
+              <div className="divide-y divide-slate-100">
+                {filteredActivityRows.length === 0 ? (
+                  <p className="px-4 py-8 text-center text-sm text-slate-500">
+                    {activityRows.length === 0 ? "No activity recorded yet." : "No activity matches your search."}
+                  </p>
+                ) : filteredActivityRows.map((item) => (
+                  <div key={item.id} className="flex items-start gap-3 px-4 py-4 hover:bg-[#fff8ef]">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#eaf7f5] text-[#15988f]"><Activity size={17} /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[#30475a]">{String(item.action || "Activity").replaceAll("_", " ")}</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">{item.reason || (item.details ? formatActivityDetailValue(item.details) : "—")}</p>
+                      <p className="mt-1 text-[11px] text-slate-400">{item.actor} · {item.actorRole}</p>
+                    </div>
+                    <time className="shrink-0 text-[11px] text-slate-400">{formatDateTime(item.createdAt)}</time>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
           {/* USERS DIRECTORY & CSV EXPORT */}
@@ -1620,6 +1862,7 @@ export default function AdminPortal() {
                     <table className="w-full min-w-[1080px] text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
+                          <th className="px-4 py-3">S.N.</th>
                           <th className="px-4 py-3">ID</th>
                           <th className="px-4 py-3">Name / Email</th>
                           <th className="px-4 py-3">Phone</th>
@@ -1632,12 +1875,12 @@ export default function AdminPortal() {
                       <tbody className="divide-y divide-slate-100">
                         {usersData.users.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                            <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                               No matching users found.
                             </td>
                           </tr>
                         ) : (
-                          usersData.users.map((u) => (
+                          usersData.users.map((u, index) => (
                             <tr
                               key={u.id}
                               onClick={() => setSelectedUser(u)}
@@ -1647,6 +1890,7 @@ export default function AdminPortal() {
                                   : ""
                               }`}
                             >
+                              <td className="px-4 py-2.5 text-xs text-slate-500">{index + 1}</td>
                               <td className="px-4 py-2.5 text-xs text-slate-500">{u.id}</td>
                               <td className="px-4 py-2.5">
                                 <div className="flex items-center gap-4">
@@ -1853,11 +2097,25 @@ export default function AdminPortal() {
           {/* PRODUCTS MODERATION */}
           {section === "products" && (
             <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {[
+                  { label: "All products", count: products.length, detail: "Marketplace catalog" },
+                  { label: "Active", count: products.filter((item) => ["active", "approved", "ready"].includes(item.status)).length, detail: "Currently visible" },
+                  { label: "3D requests", count: requests3d.length, detail: "Model requests" },
+                ].map(({ label, count, detail }) => (
+                  <section key={label} className="dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+                    <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
+                    <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{count}</p>
+                    <p className="mt-2 text-xs text-slate-500">{detail}</p>
+                  </section>
+                ))}
+              </div>
               <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
                 <HorizontalTableScroll title="3D model requests">
                   <table className="w-full min-w-[680px] text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
                       <tr>
+                        <th className="px-4 py-2.5">S.N.</th>
                         <th className="px-4 py-2.5">Product</th>
                         <th className="px-4 py-2.5">Seller</th>
                         <th className="px-4 py-2.5">Requested</th>
@@ -1867,9 +2125,10 @@ export default function AdminPortal() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {requests3d.length === 0 ? (
-                        <tr><td colSpan={5} className="px-4 py-7 text-center text-slate-500">No 3D model requests.</td></tr>
-                      ) : requests3d.map((request) => (
+                        <tr><td colSpan={6} className="px-4 py-7 text-center text-slate-500">No 3D model requests.</td></tr>
+                      ) : requests3d.map((request, index) => (
                         <tr key={request.id} className="h-10 hover:bg-[#fff8ef]">
+                          <td className="px-4 py-2 text-xs text-slate-500">{index + 1}</td>
                           <td className="px-4 py-2 font-medium text-slate-800">{request.product_name}</td>
                           <td className="px-4 py-2 text-slate-600">{request.seller_name}</td>
                           <td className="px-4 py-2 text-xs text-slate-500">{formatDate(request.requested_at)}</td>
@@ -1904,6 +2163,42 @@ export default function AdminPortal() {
                     className="admin-search-control w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
                   />
                 </div>
+                <select
+                  value={sellerFilter}
+                  onChange={(event) => setSellerFilter(event.target.value)}
+                  aria-label="Filter products by seller"
+                  className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+                >
+                  <option value="all">All sellers</option>
+                  {[...new Set(products.map((item) => item.seller_name).filter(Boolean))].sort().map((seller) => (
+                    <option key={seller} value={seller}>{seller}</option>
+                  ))}
+                </select>
+                <select
+                  value={categoryFilter}
+                  onChange={(event) => setCategoryFilter(event.target.value)}
+                  aria-label="Filter products by category"
+                  className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+                >
+                  <option value="all">All categories</option>
+                  {[...new Set(products.map((item) => item.category).filter(Boolean))].sort().map((category) => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  aria-label="Filter products by status"
+                  className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+                >
+                  <option value="all">All status</option>
+                  <option value="active">Active</option>
+                  <option value="pending">Pending</option>
+                  <option value="verification_in_progress">Verification in progress</option>
+                  <option value="correction_requested">Changes needed</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="removed">Removed</option>
+                </select>
                 <button
                   type="button"
                   onClick={loadAdminOrders}
@@ -1924,6 +2219,7 @@ export default function AdminPortal() {
                     <table className="w-full min-w-[1120px] text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
+                          <th className="px-4 py-3">S.N.</th>
                           <th className="px-4 py-3">ID</th>
                           <th className="px-4 py-3">Product</th>
                           <th className="px-4 py-3">Seller</th>
@@ -1939,12 +2235,12 @@ export default function AdminPortal() {
                       <tbody className="divide-y divide-slate-100">
                         {filteredProducts.length === 0 ? (
                           <tr>
-                            <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                            <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                               No matching products.
                             </td>
                           </tr>
                         ) : (
-                          filteredProducts.map((p) => (
+                          filteredProducts.map((p, index) => (
                             <tr
                               key={p.id}
                               onClick={() => setSelectedProduct(p)}
@@ -1952,6 +2248,7 @@ export default function AdminPortal() {
                                 selectedProduct?.id === p.id ? "bg-[#fff1e0]" : ""
                               }`}
                             >
+                              <td className="px-4 py-3 text-xs text-slate-500">{index + 1}</td>
                               <td className="px-4 py-3 text-xs text-slate-500">{p.id}</td>
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-3">
@@ -2178,6 +2475,7 @@ export default function AdminPortal() {
                     <table className="w-full text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
+                          <th className="px-4 py-3">S.N.</th>
                           <th className="px-4 py-3">Product</th>
                           <th className="px-4 py-3">Seller</th>
                           <th className="px-4 py-3">Status</th>
@@ -2187,12 +2485,12 @@ export default function AdminPortal() {
                       <tbody className="divide-y divide-slate-100">
                         {filteredRequests.length === 0 ? (
                           <tr>
-                            <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                            <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                               No 3D model requests found.
                             </td>
                           </tr>
                         ) : (
-                          filteredRequests.map((r) => (
+                          filteredRequests.map((r, index) => (
                             <tr
                               key={r.id}
                               onClick={() => selectRequest(r)}
@@ -2200,6 +2498,7 @@ export default function AdminPortal() {
                                 selectedReq?.id === r.id ? "bg-[#fff1e0]" : ""
                               }`}
                             >
+                              <td className="px-4 py-3 text-xs text-slate-500">{index + 1}</td>
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-3">
                                   <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
@@ -2462,6 +2761,7 @@ export default function AdminPortal() {
                     <table className="w-full min-w-[1120px] text-left text-sm">
                       <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                         <tr>
+                          <th className="px-4 py-3">S.N.</th>
                           <th className="px-4 py-3">Order</th>
                           <th className="px-4 py-3">Customer</th>
                           <th className="px-4 py-3">Items / store</th>
@@ -2475,12 +2775,12 @@ export default function AdminPortal() {
                       <tbody className="divide-y divide-slate-100">
                         {filteredOrders.length === 0 ? (
                           <tr>
-                            <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                            <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                               No matching orders.
                             </td>
                           </tr>
                         ) : (
-                          filteredOrders.map((o) => (
+                          filteredOrders.map((o, index) => (
                             <tr
                               key={o.id}
                               onClick={() => {
@@ -2490,6 +2790,7 @@ export default function AdminPortal() {
                                 selectedOrder?.id === o.id ? "bg-[#fff1e0]" : ""
                               }`}
                             >
+                              <td className="px-4 py-3 text-xs text-slate-500">{index + 1}</td>
                               <td className="px-4 py-3 font-semibold text-slate-900">#{o.id}</td>
                               <td className="px-4 py-3 text-slate-700">{o.customer_name || o.ship_receiver_name}</td>
                               <td className="max-w-[260px] px-4 py-3 text-xs text-slate-600">
@@ -2736,11 +3037,62 @@ export default function AdminPortal() {
 
           {section === "reports" && (
             <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {[
+                  { label: "Open", count: reports.filter((item) => item.status === "open").length, detail: "Awaiting review" },
+                  { label: "Investigating", count: reports.filter((item) => item.status === "investigating").length, detail: "Under review" },
+                  { label: "Closed", count: reports.filter((item) => ["resolved", "dismissed"].includes(item.status)).length, detail: "Resolved or dismissed" },
+                ].map(({ label, count, detail }) => (
+                  <section key={label} className="dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+                    <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
+                    <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{count}</p>
+                    <p className="mt-2 text-xs text-slate-500">{detail}</p>
+                  </section>
+                ))}
+              </div>
+              <section className="rounded-md border border-slate-200 bg-white">
+                <div className="border-b border-slate-200 px-4 py-3">
+                  <h3 className="text-sm font-semibold text-[#131921]">Download reports</h3>
+                  <p className="mt-1 text-xs text-slate-500">Export every available portal part as CSV or PDF.</p>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {adminExportOptions.map((option) => (
+                    <div key={option.label} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#eaf7f5] text-[#15988f]"><Download size={17} /></span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-[#30475a]">{option.label}</p>
+                        <p className="text-xs text-slate-500">{option.detail}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => exportRowsCsv(`buywise-admin-${option.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`, option.columns, option.rows)}
+                        disabled={option.rows.length === 0}
+                        className="dashboard-action-button"
+                      >
+                        <Download size={14} /> Export CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!downloadRowsPdf(`BuyWise ${option.label}`, option.columns, option.rows)) {
+                            showToast("Allow pop-ups to save the report as PDF.", "error");
+                          }
+                        }}
+                        disabled={option.rows.length === 0}
+                        className="dashboard-action-button"
+                      >
+                        <FileText size={14} /> Export PDF
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
               <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
                 <HorizontalTableScroll title="Seller applications awaiting review">
                   <table className="w-full min-w-[880px] text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
                       <tr>
+                        <th className="px-4 py-3">S.N.</th>
                         <th className="px-4 py-3">Applicant</th>
                         <th className="px-4 py-3">Store</th>
                         <th className="px-4 py-3">Contact</th>
@@ -2752,16 +3104,17 @@ export default function AdminPortal() {
                     <tbody className="divide-y divide-slate-100">
                       {sellerApplications.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-4 py-7 text-center text-slate-500">
+                          <td colSpan={7} className="px-4 py-7 text-center text-slate-500">
                             No seller applications need review.
                           </td>
                         </tr>
-                      ) : sellerApplications.map((application) => (
+                      ) : sellerApplications.map((application, index) => (
                         <tr
                           key={application.id}
                           className="cursor-pointer hover:bg-[#fff8ef]"
                           onClick={() => setSelectedSellerApplication(application)}
                         >
+                          <td className="px-4 py-3 text-xs text-slate-500">{index + 1}</td>
                           <td className="px-4 py-3">
                             <p className="font-medium text-slate-800">{application.applicant_name || application.username}</p>
                             <p className="text-xs text-slate-500">{application.user_email || "No email provided"}</p>
@@ -2819,6 +3172,7 @@ export default function AdminPortal() {
                 <table className="w-full min-w-[1400px] text-left text-sm">
                   <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
+                       <th className="px-4 py-2.5">S.N.</th>
                       <th className="px-4 py-2.5">Date</th>
                       <th className="px-4 py-2.5">Time</th>
                       <th className="px-4 py-2.5">Reported by</th>
@@ -2833,10 +3187,10 @@ export default function AdminPortal() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredReports.length === 0 ? (
-                      <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-500">
+                      <tr><td colSpan={11} className="px-4 py-8 text-center text-slate-500">
                         {reports.length === 0 ? "No reports received." : "No reports match your search."}
                       </td></tr>
-                    ) : filteredReports.map((report) => {
+                    ) : filteredReports.map((report, index) => {
                       const reportStatus = reportStatuses[report.id] || report.status || "open";
                       const resolutionNote = reportResolutionNotes[report.id] ?? report.resolution_note ?? "";
                       const isCancellationRequest =
@@ -2846,6 +3200,7 @@ export default function AdminPortal() {
                       const closingNeedsNote = ["resolved", "dismissed"].includes(reportStatus);
                       return (
                       <tr key={report.id} className="align-top hover:bg-[#fff8ef]">
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{index + 1}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatDate(report.created_at)}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{formatTime(report.created_at)}</td>
                         <td className="px-4 py-3">
@@ -3098,6 +3453,7 @@ export default function AdminPortal() {
               <table className="w-full min-w-[900px] text-left text-sm">
                 <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                   <tr>
+                    <th className="px-4 py-3">S.N.</th>
                     <th className="px-4 py-3">Date / time</th>
                     <th className="px-4 py-3">Actor</th>
                     <th className="px-4 py-3">Action</th>
@@ -3108,12 +3464,13 @@ export default function AdminPortal() {
                 <tbody className="divide-y divide-slate-100">
                   {filteredActivityReportRows.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
+                      <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
                         {activityRows.length === 0 ? "No activity recorded yet." : "No activity matches your search."}
                       </td>
                     </tr>
-                  ) : filteredActivityReportRows.map((item) => (
+                  ) : filteredActivityReportRows.map((item, index) => (
                     <tr key={item.id} className="align-top odd:bg-white even:bg-slate-50/50">
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">{index + 1}</td>
                       <td className="whitespace-nowrap px-4 py-3 text-slate-500">{formatDateTime(item.createdAt)}</td>
                       <td className="px-4 py-3">
                         <p className="font-medium text-slate-800">{item.actor}</p>
