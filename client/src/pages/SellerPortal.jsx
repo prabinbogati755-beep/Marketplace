@@ -18,7 +18,7 @@ import {
   FileText,
   FileWarning,
 } from "lucide-react";
-import { upload } from "@vercel/blob/client";
+import { uploadMediaFile } from "../lib/uploadMedia";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
 import HorizontalTableScroll from "../components/common/HorizontalTableScroll";
@@ -612,17 +612,13 @@ export default function SellerPortal() {
         if (file.size > 5 * 1024 * 1024) {
           throw new Error(`"${file.name}" exceeds the 5 MB limit.`);
         }
-        const blob = await upload(
-          `product-images/user-${user.id}/${file.name}`,
+        const uploaded = await uploadMediaFile({
           file,
-          {
-            access: "public",
-            handleUploadUrl: "/api/uploads/blob-token",
-            headers: { Authorization: `Bearer ${token}` },
-            clientPayload: JSON.stringify({ kind: "product_image" }),
-          }
-        );
-        next.push({ url: blob.url, name: file.name });
+          kind: "product_image",
+          pathname: `product-images/user-${user.id}/${file.name}`,
+          token,
+        });
+        next.push({ url: uploaded.url, name: file.name });
       }
       setUploadedImages((prev) => [...prev, ...next]);
     } catch (err) {
@@ -648,20 +644,16 @@ export default function SellerPortal() {
       return;
     }
     try {
-      const blob = await upload(
-        `product-3d/seller-${user.id}/${file.name}`,
+      const uploaded = await uploadMediaFile({
         file,
-        {
-          access: "public",
-          handleUploadUrl: "/api/uploads/blob-token",
-          headers: { Authorization: `Bearer ${token}` },
-          clientPayload: JSON.stringify({ kind: "model_3d" }),
-          multipart: true,
-        }
-      );
+        kind: "model_3d",
+        pathname: `product-3d/seller-${user.id}/${file.name}`,
+        token,
+        multipart: true,
+      });
       setForm((prev) => ({
         ...prev,
-        model_3d: blob.url,
+        model_3d: uploaded.url,
         model_3d_name: file.name,
         request_3d: false,
       }));
