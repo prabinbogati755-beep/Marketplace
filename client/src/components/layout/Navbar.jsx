@@ -17,6 +17,7 @@ import {
   X,
   Truck,
 } from "lucide-react";
+import PortalAlertMenu from "./PortalAlertMenu";
 
 import { useAuth } from "../../hooks/useAuth";
 import { useCart } from "../../hooks/useCart";
@@ -443,6 +444,8 @@ function Navbar() {
             <Headphones size={16} className="text-orange-400" />
             <span>{t("support")}</span>
           </button>
+
+          <PortalAlertMenu />
 
           {/* Wishlist */}
           <div className="relative" ref={wishRef}>

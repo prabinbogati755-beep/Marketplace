@@ -93,7 +93,11 @@ app.get("/api/mesh-info/:productId/:meshName", async (req, res) => {
 // Start Server
 // ============================
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  startDeliveryOverdueMonitor();
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`🚀 Server running on port ${PORT}`);
+    startDeliveryOverdueMonitor();
+  });
+}
+
+module.exports = app;

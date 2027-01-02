@@ -1203,8 +1203,8 @@ exports.updateOrderStatus = async (req, res) => {
 
     const upd = await client.query(
       `UPDATE orders
-       SET status = $1,
-           payment_status = CASE WHEN $1 = 'refunded' THEN 'refunded'
+       SET status = CAST($1 AS VARCHAR(30)),
+           payment_status = CASE WHEN CAST($1 AS TEXT) = 'refunded' THEN 'refunded'
                                  ELSE payment_status END,
            updated_at = NOW()
        WHERE id = $2

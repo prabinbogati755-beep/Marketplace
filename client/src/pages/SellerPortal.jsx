@@ -14,8 +14,11 @@ import {
   Wallet,
   X,
   LayoutDashboard,
+  ReceiptText,
   FileText,
+  FileWarning,
 } from "lucide-react";
+import { uploadMediaFile } from "../lib/uploadMedia";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
 import HorizontalTableScroll from "../components/common/HorizontalTableScroll";
@@ -25,9 +28,9 @@ import { useToast } from "../hooks/useToast";
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "orders", label: "Orders", icon: ShoppingCart },
-  { id: "receipts", label: "Receipts", icon: FileText },
+  { id: "receipts", label: "Receipts", icon: ReceiptText },
   { id: "products", label: "My Products", icon: Package },
-  { id: "reports", label: "Reports", icon: FileText },
+  { id: "reports", label: "Reports", icon: FileWarning },
 ];
 
 const SELLER_ORDER_TRANSITIONS = {
@@ -113,6 +116,15 @@ function createSubmissionId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
+function shuffleIds(items) {
+  const ids = items.map((item) => item.id);
+  for (let index = ids.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [ids[index], ids[randomIndex]] = [ids[randomIndex], ids[index]];
+  }
+  return ids;
+}
+
 function exportReportsCsv(reports) {
   const rows = [
     ["Date", "Time", "Reporter", "Email", "Title", "Product", "Reason", "Message"],
@@ -138,6 +150,55 @@ function exportReportsCsv(reports) {
   link.download = "buywise-seller-reports.csv";
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function exportRowsCsv(filename, columns, rows) {
+  const csvRows = [columns, ...rows].map((row) =>
+    row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")
+  ).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csvRows], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function downloadRowsPdf(title, columns, rows) {
+  const popup = window.open("", "_blank");
+  if (!popup) return false;
+  const tableRows = rows.map((row) =>
+    `<tr>${row.map((value) => `<td>${String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character])}</td>`).join("")}</tr>`
+  ).join("");
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>@page{size:A4 landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#131921}h1{font-size:22px;margin:0 0 6px}p{color:#526071}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #d9dee5;padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f4f7}</style></head><body><h1>${title}</h1><p>Generated ${formatDateTime(new Date())} · ${rows.length} records</p><table><thead><tr>${columns.map((column) => `<th>${column}</th>`).join("")}</tr></thead><tbody>${tableRows}</tbody></table></body></html>`);
+  popup.document.close();
+  popup.focus();
+  window.setTimeout(() => popup.print(), 120);
+  return true;
+}
+
+function downloadReportsPdf(reports, showToast) {
+  if (reports.length === 0) return;
+  const popup = window.open("", "_blank");
+  if (!popup) {
+    showToast("Allow pop-ups to save the report as PDF.", "error");
+    return;
+  }
+  const rows = reports.map((report, index) => `
+    <tr>
+      <td>${index + 1}</td>
+      <td>${String(formatDateTime(report.created_at)).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character])}</td>
+      <td>${String(report.source === "system" ? "BuyWise delivery monitor" : report.reporter_name || "Customer").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character])}</td>
+      <td>${String(report.target_type === "order" ? `Order #${report.target_id}` : report.product_name || report.target_type).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character])}</td>
+      <td>${String(report.reason || "—").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character])}</td>
+      <td>${String(report.description || "—").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character])}</td>
+    </tr>`).join("");
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>BuyWise Seller Reports</title><style>@page{size:A4 landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#131921}h1{font-size:22px;margin:0 0 6px}p{color:#526071}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #d9dee5;padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f4f7}</style></head><body><h1>BuyWise Seller Reports</h1><p>Generated ${formatDateTime(new Date())} · ${reports.length} records</p><table><thead><tr><th>S.N.</th><th>Date</th><th>Reporter</th><th>Target</th><th>Reason</th><th>Message</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
+  popup.document.close();
+  popup.focus();
+  window.setTimeout(() => popup.print(), 120);
 }
 
 function exportSellerProductsCsv(products) {
@@ -178,6 +239,7 @@ export default function SellerPortal() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sellerDashboard, setSellerDashboard] = useState(null);
+  const dashboardItems = useMemo(() => sellerDashboard?.items || [], [sellerDashboard]);
   const [orders, setOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [ordersError, setOrdersError] = useState("");
@@ -191,8 +253,32 @@ export default function SellerPortal() {
   const [reportsRetry, setReportsRetry] = useState(0);
   const [selectedReportId, setSelectedReportId] = useState(null);
   const [reportDetailOpen, setReportDetailOpen] = useState(false);
+  const [featuredOrder, setFeaturedOrder] = useState([]);
+
+  useEffect(() => {
+    const handlePortalSection = (event) => {
+      const nextSection = event.detail?.section;
+      if (nextSection) setSection(nextSection);
+    };
+    window.addEventListener("buywise-portal-section", handlePortalSection);
+    return () => window.removeEventListener("buywise-portal-section", handlePortalSection);
+  }, []);
+
+  useEffect(() => {
+    setFeaturedOrder(shuffleIds(dashboardItems));
+  }, [dashboardItems]);
+
+  useEffect(() => {
+    if (dashboardItems.length === 0) return undefined;
+    const timer = window.setInterval(() => {
+      setFeaturedOrder(shuffleIds(dashboardItems));
+    }, 120_000);
+    return () => window.clearInterval(timer);
+  }, [dashboardItems]);
 
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [orderSearch, setOrderSearch] = useState("");
   const [selected, setSelected] = useState(null);
   const productDetailDialogRef = useRef(null);
@@ -338,10 +424,8 @@ export default function SellerPortal() {
       }
     };
     refreshSellerActions();
-    const interval = window.setInterval(refreshSellerActions, 15_000);
     window.addEventListener("focus", refreshSellerActions);
     return () => {
-      window.clearInterval(interval);
       window.removeEventListener("focus", refreshSellerActions);
     };
   }, [api, loadOrders, loadReceipts, suspendedSeller]);
@@ -373,34 +457,30 @@ export default function SellerPortal() {
       }
     };
     loadSellerSections();
-    const interval = window.setInterval(loadSellerSections, 10_000);
     return () => {
       active = false;
-      window.clearInterval(interval);
     };
   }, [api, reportsRetry, suspendedSeller, token]);
 
   useEffect(() => {
     if (suspendedSeller) return undefined;
-    const interval = window.setInterval(loadData, 10_000);
     const handleFocus = () => loadData();
     window.addEventListener("focus", handleFocus);
     return () => {
-      window.clearInterval(interval);
       window.removeEventListener("focus", handleFocus);
     };
   }, [loadData, suspendedSeller]);
 
   const filteredProducts = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return products.filter((p) => {
-      if (!needle) return true;
-      return (
+    return products.filter((p) =>
+      (!needle ||
         String(p.name || "").toLowerCase().includes(needle) ||
-        String(p.category || "").toLowerCase().includes(needle)
-      );
-    });
-  }, [products, query]);
+        String(p.category || "").toLowerCase().includes(needle)) &&
+      (categoryFilter === "all" || p.category === categoryFilter) &&
+      (statusFilter === "all" || p.status === statusFilter)
+    );
+  }, [products, query, categoryFilter, statusFilter]);
   const filteredOrders = useMemo(() => {
     const needle = orderSearch.trim().toLowerCase();
     if (!needle) return orders;
@@ -438,6 +518,57 @@ export default function SellerPortal() {
     ...item,
     badgeCount: sellerBadgeCounts[item.id] || 0,
   }));
+
+  const sellerExportOptions = useMemo(() => [
+    {
+      label: "Dashboard",
+      detail: "Dashboard metrics and product activity",
+      columns: ["Name", "Category", "Date added", "Date removed", "Price", "Units sold", "Earned"],
+      rows: dashboardItems.map((item) => [item.name, item.category, formatDate(item.created_at), formatDate(item.deleted_at), item.price, item.units_sold, item.earned]),
+    },
+    {
+      label: "Orders",
+      detail: "Order items and fulfilment statuses",
+      columns: ["Order", "Item", "Customer", "Date", "Status", "Amount"],
+      rows: orders.map((item) => [item.order_id, item.product_name, item.ship_receiver_name, formatDateTime(item.order_created_at), item.status, item.line_total]),
+    },
+    {
+      label: "Receipts",
+      detail: "COD delivery and collection records",
+      columns: ["Order", "Product", "Customer", "Payment", "Item status"],
+      rows: receipts.map((item) => [item.order_id, item.product_name, item.ship_receiver_name, item.payment_status, item.item_status]),
+    },
+    {
+      label: "Products",
+      detail: "Product listings and 3D request statuses",
+      columns: ["ID", "Name", "Category", "Price", "Status", "3D request"],
+      rows: products.map((item) => [item.id, item.name, item.category, item.price, item.status, item.request_3d_status || item.request_3d]),
+    },
+    {
+      label: "Reports",
+      detail: "Customer and system report records",
+      columns: ["Date", "Reporter", "Target", "Reason", "Message"],
+      rows: reports.map((item) => [formatDateTime(item.created_at), item.reporter_name || "Customer", item.target_type === "order" ? `Order #${item.target_id}` : item.product_name || item.target_type, item.reason, item.description]),
+    },
+  ], [dashboardItems, orders, products, receipts, reports]);
+
+  const featuredProducts = useMemo(() => {
+    const productById = new Map(products.map((item) => [item.id, item]));
+    const dashboardById = new Map(dashboardItems.map((item) => [item.id, item]));
+    return featuredOrder.map((id) => {
+      const dashboardItem = dashboardById.get(id);
+      const product = productById.get(id);
+      if (!dashboardItem && !product) return null;
+      return {
+        id,
+        name: dashboardItem?.name || product?.name,
+        category: dashboardItem?.category || product?.category,
+        price: dashboardItem?.price ?? product?.price,
+        status: product?.status || (dashboardItem?.deleted_at ? "removed" : "active"),
+        image: product?.image,
+      };
+    }).filter(Boolean).slice(0, 9);
+  }, [featuredOrder, dashboardItems, products]);
 
   async function updateOrderItemStatus(item, status) {
     setOrderActionId(item.id);
@@ -481,15 +612,11 @@ export default function SellerPortal() {
         if (file.size > 5 * 1024 * 1024) {
           throw new Error(`"${file.name}" exceeds the 5 MB limit.`);
         }
-        const dataUrl = await fileToDataUrl(file);
-        const uploaded = await api("/api/uploads/file", {
-          method: "POST",
-          body: JSON.stringify({
-            kind: "product_image",
-            fileName: file.name,
-            mimeType: file.type,
-            data: dataUrl,
-          }),
+        const uploaded = await uploadMediaFile({
+          file,
+          kind: "product_image",
+          pathname: `product-images/user-${user.id}/${file.name}`,
+          token,
         });
         next.push({ url: uploaded.url, name: file.name });
       }
@@ -517,15 +644,12 @@ export default function SellerPortal() {
       return;
     }
     try {
-      const dataUrl = await fileToDataUrl(file);
-      const uploaded = await api("/api/uploads/file", {
-        method: "POST",
-        body: JSON.stringify({
-          kind: "model_3d",
-          fileName: file.name,
-          mimeType: "model/gltf-binary",
-          data: dataUrl,
-        }),
+      const uploaded = await uploadMediaFile({
+        file,
+        kind: "model_3d",
+        pathname: `product-3d/seller-${user.id}/${file.name}`,
+        token,
+        multipart: true,
       });
       setForm((prev) => ({
         ...prev,
@@ -669,6 +793,8 @@ export default function SellerPortal() {
       }}
       sellerStyle
       className="seller-portal"
+      accountName={user?.name || user?.username || ""}
+      accountRole="Seller"
     >
       {suspendedSeller && section !== "reports" ? null : section === "dashboard" && !suspendedSeller ? (
         <div className="space-y-5">
@@ -689,26 +815,6 @@ export default function SellerPortal() {
               <button
                 type="button"
                 onClick={() => {
-                  const rows = sellerDashboard?.items || [];
-                  const csv = [
-                    ["Name", "Category", "Date added", "Date removed", "Price", "Units sold", "Earned"],
-                    ...rows.map((p) => [p.name, p.category, p.created_at, p.deleted_at, p.price, p.units_sold, p.earned]),
-                  ].map((row) => row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(",")).join("\n");
-                  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = "buywise-seller-dashboard.csv";
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#131921] hover:bg-slate-50"
-              >
-                <Download size={14} />
-                Download CSV
-              </button>
-              <button
-                type="button"
-                onClick={() => {
                   resetForm();
                   setAddOpen(true);
                 }}
@@ -721,58 +827,134 @@ export default function SellerPortal() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[
-              { label: "Items added", value: sellerDashboard?.listings?.total_listings ?? 0, Icon: Package },
-              { label: "Units sold", value: sellerDashboard?.financials?.items_sold ?? 0, Icon: ShoppingCart },
-              { label: "Money earned", value: money(sellerDashboard?.financials?.gross_sales), Icon: Wallet },
-              { label: "Removed", value: sellerDashboard?.removed ?? 0, Icon: Trash2 },
-            ].map(({ label, value, Icon }) => (
-              <section key={label} className="dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+              { label: "Items added", value: sellerDashboard?.listings?.total_listings ?? 0, detail: "Current product listings", section: "products", Icon: Package },
+              { label: "Units sold", value: sellerDashboard?.financials?.items_sold ?? 0, detail: "Completed sales", section: "orders", Icon: ShoppingCart },
+              { label: "Money earned", value: money(sellerDashboard?.financials?.gross_sales), detail: "Gross sales value", section: "receipts", Icon: Wallet },
+              { label: "Removed", value: sellerDashboard?.removed ?? 0, detail: "Deleted listings", section: "products", Icon: Trash2 },
+            ].map(({ label, value, detail, section: targetSection, Icon }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setSection(targetSection)}
+                className="dashboard-stat-card rounded-md border border-slate-200 bg-white p-4 text-left"
+              >
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
                   <Icon size={18} strokeWidth={1.7} className="text-[#c96a00]" aria-hidden="true" />
                 </div>
                 <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{value}</p>
-              </section>
+                <p className="mt-2 text-xs text-slate-500">{detail}</p>
+              </button>
             ))}
           </div>
           <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
-            <HorizontalTableScroll title="Product activity">
-              <table className="w-full min-w-[1000px] text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-2">Item</th>
-                    <th className="px-4 py-2">Date added</th>
-                    <th className="px-4 py-2">Date removed</th>
-                    <th className="px-4 py-2">Price</th>
-                    <th className="px-4 py-2">Units sold</th>
-                    <th className="px-4 py-2">Earned</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(sellerDashboard?.items || []).length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                        No product activity yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    (sellerDashboard?.items || []).map((p) => (
-                      <tr
-                        key={p.id}
-                        className="odd:bg-white even:bg-slate-50/50 hover:bg-[#fff8ef]"
-                      >
-                        <td className="px-4 py-2 font-semibold text-slate-900">{p.name}</td>
-                        <td className="px-4 py-2 text-slate-600">{formatDate(p.created_at)}</td>
-                        <td className="px-4 py-2 text-slate-600">{formatDate(p.deleted_at)}</td>
-                        <td className="px-4 py-2 text-slate-700">{money(p.price)}</td>
-                        <td className="px-4 py-2 text-slate-700">{p.units_sold}</td>
-                        <td className="px-4 py-2 font-medium text-slate-900">{money(p.earned)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </HorizontalTableScroll>
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <div>
+                <h3 className="text-sm font-semibold text-[#131921]">Featured products</h3>
+                <p className="mt-1 text-xs text-slate-500">A rotating selection from your listings</p>
+              </div>
+              <button type="button" onClick={() => setSection("products")} className="text-xs font-semibold uppercase tracking-[0.12em] text-[#c96a00] hover:underline">
+                View products
+              </button>
+            </div>
+            {featuredProducts.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-slate-500">No products available.</p>
+            ) : (
+              <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+                {featuredProducts.map((product) => (
+                  <button
+                    key={product.id}
+                    type="button"
+                    onClick={() => setSection("products")}
+                    className="overflow-hidden rounded-md border border-slate-200 bg-white text-left transition hover:-translate-y-0.5 hover:border-[#e9b65f] hover:shadow-sm"
+                  >
+                    <div className="relative h-52 bg-slate-100">
+                      {product.image && !brokenImageUrls.has(product.image) ? (
+                        <img src={product.image} alt={product.name} className="h-full w-full object-cover" onError={() => markImageBroken(product.image)} />
+                      ) : (
+                        <div className="grid h-full place-items-center text-slate-400"><Package size={30} /></div>
+                      )}
+                      <span className="absolute left-2 top-2 inline-flex rounded-full border border-slate-200 bg-white/95 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-slate-600 shadow-sm">
+                        {String(product.status || "active").replace(/_/g, " ")}
+                      </span>
+                    </div>
+                    <div className="p-3">
+                      <p className="truncate text-sm font-semibold text-[#131921]">{product.name}</p>
+                      <p className="mt-1 truncate text-xs text-slate-500">{product.category || "Product"} · {money(product.price)}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(260px,1fr)]">
+            <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+              <div className="border-b border-slate-200 px-4 py-3">
+                <h3 className="text-sm font-semibold text-[#131921]">Recent product activity</h3>
+                <p className="text-xs text-slate-500">Latest listing changes and sales activity</p>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {(sellerDashboard?.items || []).slice(0, 5).map((item) => (
+                  <div key={item.id} className="flex items-start gap-3 px-4 py-3">
+                    <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[#FFA41C]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-slate-800">{item.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {item.deleted_at ? "Removed" : "Added"} · {formatDate(item.deleted_at || item.created_at)}
+                      </p>
+                    </div>
+                    <span className="text-xs font-medium text-slate-600">{item.units_sold || 0} sold</span>
+                  </div>
+                ))}
+                {(sellerDashboard?.items || []).length === 0 && (
+                  <p className="px-4 py-8 text-center text-sm text-slate-500">No product activity yet.</p>
+                )}
+              </div>
+            </section>
+            <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#131921]">Recent reports</h3>
+                  <p className="text-xs text-slate-500">Latest customer and delivery reports</p>
+                </div>
+                <button type="button" onClick={() => setSection("reports")} className="text-xs font-semibold text-[#c96a00] hover:underline">
+                  View all
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {reports.slice(0, 4).map((report) => (
+                  <button
+                    key={report.id}
+                    type="button"
+                    onClick={() => setSection("reports")}
+                    className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-[#fff8ef]"
+                  >
+                    <FileText size={17} className="mt-1 shrink-0 text-[#15988f]" />
+                    <span className="min-w-0 flex-1">
+                      <strong className="block truncate text-sm text-[#30475a]">{report.reason || report.title || "Report"}</strong>
+                      <span className="block truncate text-xs text-slate-500">{report.reporter_name || "Customer"} · {formatDateTime(report.created_at)}</span>
+                    </span>
+                    {!report.is_read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#FFA41C]" />}
+                  </button>
+                ))}
+                {reports.length === 0 && <p className="px-4 py-8 text-center text-sm text-slate-500">No reports received.</p>}
+              </div>
+            </section>
+          </div>
+          <section className="rounded-md border border-slate-200 bg-white p-4">
+            <h3 className="text-sm font-semibold text-[#131921]">Quick actions</h3>
+            <p className="mt-1 text-xs text-slate-500">Common seller tasks</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={() => { resetForm(); setAddOpen(true); }} className="dashboard-action-button">
+                <Plus size={14} /> Add product
+              </button>
+              <button type="button" onClick={() => setSection("orders")} className="dashboard-action-button">
+                <ShoppingCart size={14} /> View orders
+              </button>
+              <button type="button" onClick={() => setSection("reports")} className="dashboard-action-button">
+                <FileText size={14} /> View reports
+              </button>
+            </div>
           </section>
         </div>
       ) : section === "orders" && !suspendedSeller ? (
@@ -821,6 +1003,7 @@ export default function SellerPortal() {
                 <table className="w-full min-w-[1200px] text-left text-sm">
                   <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                     <tr>
+                      <th className="px-4 py-3">S.N.</th>
                       <th className="px-4 py-3">Order / item</th>
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Time</th>
@@ -833,14 +1016,15 @@ export default function SellerPortal() {
                   <tbody className="divide-y divide-slate-100">
                     {filteredOrders.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                        <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
                           No orders match your search.
                         </td>
                       </tr>
-                    ) : filteredOrders.map((item) => {
+                    ) : filteredOrders.map((item, index) => {
                       const transitions = SELLER_ORDER_TRANSITIONS[item.status] || [];
                       return (
                         <tr key={item.id} className="align-top hover:bg-[#fff8ef]">
+                          <td className="whitespace-nowrap px-4 py-4 text-xs text-slate-500">{index + 1}</td>
                           <td className="px-4 py-4">
                             <p className="font-semibold text-slate-900">Order #{item.order_id}</p>
                             <p className="mt-1 text-slate-700">{item.product_name} × {item.quantity}</p>
@@ -957,12 +1141,60 @@ export default function SellerPortal() {
           )}
         </section>
       ) : section === "reports" ? (
-        <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {[
+              { label: "Total", count: reports.length, detail: "All received reports" },
+              { label: "Unread", count: reports.filter((item) => !item.is_read).length, detail: "Need your attention" },
+              { label: "Orders", count: reports.filter((item) => item.target_type === "order").length, detail: "Order-related reports" },
+            ].map(({ label, count, detail }) => (
+              <section key={label} className="dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
+                <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{count}</p>
+                <p className="mt-2 text-xs text-slate-500">{detail}</p>
+              </section>
+            ))}
+          </div>
+          <section className="rounded-md border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-4 py-3">
+              <h3 className="text-sm font-semibold text-[#131921]">Download reports</h3>
+              <p className="mt-1 text-xs text-slate-500">Export every available portal part as CSV or PDF.</p>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {sellerExportOptions.map((option) => (
+                <div key={option.label} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-[#eaf7f5] text-[#15988f]"><Download size={17} /></span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-[#30475a]">{option.label}</p>
+                    <p className="text-xs text-slate-500">{option.detail}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => exportRowsCsv(`buywise-seller-${option.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`, option.columns, option.rows)}
+                    disabled={option.rows.length === 0}
+                    className="dashboard-action-button"
+                  >
+                    <Download size={14} /> Export CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!downloadRowsPdf(`BuyWise ${option.label}`, option.columns, option.rows)) {
+                        showToast("Allow pop-ups to save the report as PDF.", "error");
+                      }
+                    }}
+                    disabled={option.rows.length === 0}
+                    className="dashboard-action-button"
+                  >
+                    <FileText size={14} /> Export PDF
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="overflow-hidden rounded-md border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <h2 className="text-sm font-semibold text-[#131921]">Reports</h2>
-            <button type="button" onClick={() => exportReportsCsv(reports)} disabled={!reports.length} className="inline-flex items-center gap-2 rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-[#131921] hover:bg-slate-50 disabled:opacity-50">
-              <Download size={14} /> Export CSV
-            </button>
           </div>
           {reportsLoading ? (
             <div className="space-y-2 p-4">
@@ -983,6 +1215,7 @@ export default function SellerPortal() {
                 <table className="w-full min-w-[700px] text-left text-sm">
                   <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
+                       <th className="px-4 py-2.5">S.N.</th>
                       <th className="px-4 py-2.5">Date</th>
                       <th className="px-4 py-2.5">Time</th>
                       <th className="px-4 py-2.5">Reporter</th>
@@ -991,7 +1224,7 @@ export default function SellerPortal() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {reports.map((report) => (
+                    {reports.map((report, index) => (
                       <tr
                         key={report.id}
                         tabIndex={0}
@@ -1011,6 +1244,7 @@ export default function SellerPortal() {
                         }}
                         className={`h-10 cursor-pointer hover:bg-[#fff8ef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FFA41C] ${selectedReportId === report.id ? "bg-[#fff1e0]" : ""}`}
                       >
+                        <td className="whitespace-nowrap px-4 py-2 text-xs text-slate-500">{index + 1}</td>
                         <td className="whitespace-nowrap px-4 py-2 text-xs text-slate-500">{formatDate(report.created_at)}</td>
                         <td className="whitespace-nowrap px-4 py-2 text-xs text-slate-500">{formatTime(report.created_at)}</td>
                         <td className="px-4 py-2 text-slate-700">
@@ -1132,7 +1366,8 @@ export default function SellerPortal() {
               )}
             </div>
           )}
-        </section>
+          </section>
+        </div>
       ) : (
       <div className="space-y-4">
           {/* Header Bar */}
@@ -1143,15 +1378,21 @@ export default function SellerPortal() {
                 Manage your product listings and optional 3D model requests.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => exportSellerProductsCsv(products)}
-              disabled={products.length === 0}
-              className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#131921] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Download size={14} />
-              Download CSV
-            </button>
+
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {[
+              { label: "All listings", count: products.length, detail: "Your catalog" },
+              { label: "Active", count: products.filter((item) => ["active", "approved", "ready"].includes(item.status)).length, detail: "Currently visible" },
+              { label: "Changes needed", count: products.filter((item) => ["correction_requested", "rejected"].includes(item.status)).length, detail: "Review required" },
+            ].map(({ label, count, detail }) => (
+              <section key={label} className="dashboard-stat-card rounded-md border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">{label}</p>
+                <p className="mt-3 text-3xl font-light leading-none text-[#131921]">{count}</p>
+                <p className="mt-2 text-xs text-slate-500">{detail}</p>
+              </section>
+            ))}
           </div>
 
           {/* Search */}
@@ -1167,6 +1408,29 @@ export default function SellerPortal() {
                 className="w-full rounded-full border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-[#FFA41C]"
               />
             </div>
+            <select
+              value={categoryFilter}
+              onChange={(event) => setCategoryFilter(event.target.value)}
+              aria-label="Filter products by category"
+              className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="all">All categories</option>
+              {[...new Set(products.map((item) => item.category).filter(Boolean))].sort().map((category) => (
+                <option key={category} value={category}>{category}</option>
+              ))}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              aria-label="Filter products by status"
+              className="rounded-full border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="all">All status</option>
+              <option value="active">Active</option>
+              <option value="pending">Pending</option>
+              <option value="correction_requested">Changes needed</option>
+              <option value="rejected">Rejected</option>
+            </select>
             <button
               type="button"
               onClick={() => {
@@ -1217,6 +1481,7 @@ export default function SellerPortal() {
                   <table className="w-full min-w-[900px] text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
                       <tr>
+                         <th className="px-4 py-2">S.N.</th>
                         <th className="px-4 py-2">Product</th>
                         <th className="px-4 py-2">Category</th>
                         <th className="px-4 py-2">Status</th>
@@ -1227,7 +1492,7 @@ export default function SellerPortal() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredProducts.map((product) => (
+                      {filteredProducts.map((product, index) => (
                         <tr
                           key={product.id}
                           onClick={() => setSelected(product)}
@@ -1237,6 +1502,7 @@ export default function SellerPortal() {
                               : ""
                           }`}
                         >
+                          <td className="px-4 py-2 text-xs text-slate-500">{index + 1}</td>
                           <td className="px-4 py-2">
                             <div className="flex items-center gap-3">
                               <div className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-50">

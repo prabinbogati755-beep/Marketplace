@@ -355,6 +355,58 @@ exports.uploadAvatar = async (req, res) => {
   }
 };
 
+exports.setAvatarUrl = async (req, res) => {
+  try {
+    const url = String(req.body?.url || "").trim();
+    const objectKey = String(req.body?.objectKey || "").trim();
+    let hostname = "";
+    try {
+      hostname = new URL(url).hostname.toLowerCase();
+    } catch {
+      return res.status(400).json({ message: "Invalid profile photo URL." });
+    }
+    if (!hostname.endsWith(".blob.vercel-storage.com") || !objectKey) {
+      return res.status(400).json({ message: "Invalid Vercel Blob profile photo." });
+    }
+    const previous = await pool.query(
+      "SELECT avatar_object_key FROM users WHERE id = $1;",
+      [req.userId]
+    );
+    if (!previous.rows[0]) {
+      return res.status(404).json({ message: "User not found." });
+    }
+    const storedObjectKey = `vercel_blob:${objectKey}`;
+    await pool.query(
+      `UPDATE users
+       SET avatar_url = $1, avatar_object_key = $2, updated_at = NOW()
+       WHERE id = $3;`,
+      [url, storedObjectKey, req.userId]
+    );
+    await logActivity(pool, {
+      actorId: req.userId,
+      actorRole: req.userRole,
+      action: "profile_avatar_updated",
+      entityType: "user",
+      entityId: req.userId,
+    });
+    if (previous.rows[0].avatar_object_key) {
+      deleteStoredObject(previous.rows[0].avatar_object_key).catch((err) => {
+        console.error("Delete previous avatar error:", err.message);
+      });
+    }
+    const profileData = await loadProfile(pool, req.userId);
+    res.json({
+      message: "Profile photo updated.",
+      profile: profileData.profile,
+      avatar_url: profileData.profile.avatar_url,
+      user: legacyUser(profileData.profile),
+    });
+  } catch (error) {
+    console.error("Set avatar URL error:", error);
+    res.status(500).json({ message: "Could not update profile photo." });
+  }
+};
+
 exports.addContact = async (req, res) => {
   const type = String(req.body.type || "").trim().toLowerCase();
   const value = String(req.body.value || "").trim();

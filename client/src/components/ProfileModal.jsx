@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AtSign, Phone, Plus, X } from "lucide-react";
+import { getUploadProvider } from "../lib/uploadMedia";
 
 import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
@@ -185,19 +186,46 @@ export default function ProfileModal() {
 
     setUploading(true);
     try {
-      const dataUrl = await fileToDataUrl(file);
-      const response = await fetch("/api/auth/profile/avatar", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          data: dataUrl,
-          fileName: file.name,
-          mimeType: file.type,
-        }),
-      });
+      const provider = await getUploadProvider();
+      let response;
+      if (provider === "vercel_blob") {
+        const { upload } = await import("@vercel/blob/client");
+        const blob = await upload(
+          `profile-photos/user-${user.id}/${file.name}`,
+          file,
+          {
+            access: "public",
+            handleUploadUrl: "/api/uploads/blob-token",
+            headers: { Authorization: `Bearer ${token}` },
+            clientPayload: JSON.stringify({ kind: "avatar" }),
+          }
+        );
+        response = await fetch("/api/auth/profile/avatar-url", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            url: blob.url,
+            objectKey: blob.pathname,
+          }),
+        });
+      } else {
+        const dataUrl = await fileToDataUrl(file);
+        response = await fetch("/api/auth/profile/avatar", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            fileName: file.name,
+            mimeType: file.type,
+            data: dataUrl,
+          }),
+        });
+      }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Photo upload failed.");
       setProfile((current) => ({ ...current, ...data.profile }));
