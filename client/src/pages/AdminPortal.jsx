@@ -24,7 +24,7 @@ import {
   History,
   ReceiptText,
 } from "lucide-react";
-import { upload } from "@vercel/blob/client";
+import { uploadMediaFile } from "../lib/uploadMedia";
 
 import DashboardShell from "../components/dashboard/DashboardShell";
 import HorizontalTableScroll from "../components/common/HorizontalTableScroll";
@@ -974,21 +974,20 @@ export default function AdminPortal() {
     }
     setUploadingGlb(true);
     try {
-      const blob = await upload(
-        `product-3d/product-${selectedReq.product_id}/${file.name}`,
+      const uploaded = await uploadMediaFile({
         file,
-        {
-          access: "public",
-          handleUploadUrl: "/api/uploads/blob-token",
-          headers: { Authorization: `Bearer ${token}` },
-          clientPayload: JSON.stringify({ kind: "model_3d" }),
-          multipart: true,
-        }
-      );
+        kind: "model_3d",
+        pathname: `product-3d/product-${selectedReq.product_id}/${file.name}`,
+        productId: selectedReq.product_id,
+        token,
+        multipart: true,
+      });
       setReqForm((prev) => ({
         ...prev,
-        model_url: blob.url,
-        model_object_key: `vercel_blob:${blob.pathname}`,
+        model_url: uploaded.url,
+        model_object_key: uploaded.objectKey?.includes(":")
+          ? uploaded.objectKey
+          : `vercel_blob:${uploaded.objectKey}`,
         model_hotspots: [],
       }));
       setHotspotEditorOpen(true);
